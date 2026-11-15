@@ -203,6 +203,12 @@ export interface PurgePreview {
   dry_run: true;
 }
 
+export interface DeleteRequestsResult {
+  requested: number;
+  deleted: number;
+  skipped: { request_id: string; reason: string }[];
+}
+
 export interface PurgeResult {
   matched: number;
   exported: number;

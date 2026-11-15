@@ -116,6 +116,10 @@ class SettingsIn(BaseModel):
     token_saver: bool | None = None
 
 
+class BulkDeleteIn(BaseModel):
+    request_ids: list[str] = Field(min_length=1, max_length=1000)
+
+
 class PurgeIn(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -761,6 +765,23 @@ async def purge_requests_endpoint(request: Request, payload: PurgeIn) -> dict[st
         },
     )
     return result
+
+
+@router.post("/requests/delete")
+async def delete_requests_endpoint(
+    request: Request, payload: BulkDeleteIn
+) -> dict[str, Any]:
+    request_ids = list(
+        dict.fromkeys(item.strip() for item in payload.request_ids if item.strip())
+    )
+    if not request_ids:
+        raise bad_request("request_ids must not be empty", param="request_ids")
+    result = await _repo(request).delete_requests(request_ids)
+    return {
+        "requested": len(request_ids),
+        "deleted": result["deleted"],
+        "skipped": result["skipped"],
+    }
 
 
 @router.get("/requests/exports/{filename}")

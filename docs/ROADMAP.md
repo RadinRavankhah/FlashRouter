@@ -122,6 +122,7 @@ docs/ROADMAP.md          # this file
   `GET /admin/api/requests/filters`, `GET /admin/api/requests/{id}`
 - `GET /admin/api/requests/export` (JSONL/CSV download, same filters),
   `POST /admin/api/requests/purge` (dry-run by default; archives before deleting),
+  `POST /admin/api/requests/delete` (delete explicitly selected ids; pending skipped),
   `GET /admin/api/requests/exports/{file}`
 - `GET /admin/api/stats` (overview, usage, cache reads, cost, success, timeseries)
 - `GET/PUT /admin/api/settings`
@@ -154,6 +155,10 @@ Stored requests can be exported and removed without losing history:
   exactly the exported ids. `format=both` writes JSONL and CSV from the same
   snapshot. `dry_run` defaults to `true`, `before` is required and exclusive, and
   pending requests are never deleted.
+- `POST /admin/api/requests/delete` ({`request_ids`: [...]}) permanently deletes
+  selected rows and their attempts, payloads and usage records without archiving;
+  pending requests are skipped and reported. The dashboard supports per-page
+  select-all and cross-page selection, cleared when filters/sort/page size change.
 - Files land in `<data_dir>/exports/` and can be downloaded through
   `/admin/api/requests/exports/{file}` or moved with the CLI.
 - CLI, usable with the server stopped:
@@ -204,8 +209,11 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
   - Lossless payload capture (no 200k/64k caps by default; `payload_max_chars`
     opt-in cap), raw stream capture (`response_raw`), upstream error bodies stored,
     export/purge API + dashboard dialogs, and `flashrouter requests export|purge`.
+  - Requests page multi-select deletion with per-page select-all and cross-page
+    selection; selected requests delete with their children while pending rows are
+    skipped, and page offsets clamp safely when the last page empties.
   - CLI: run/doctor/backup/restore/reset-admin/requests/version/open + bootstrap launchers.
-  - 111 tests passing; ruff clean; `ui` builds.
+  - 124 tests passing; ruff clean; `ui` builds.
 - **Known gaps / next:**
   - Add more tests (cooldown, admin CRUD, RTK edge cases, restore CLI).
   - No chat↔messages translation; `/v1/responses` and `/v1/messages` are
@@ -298,3 +306,10 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
    injects hints. Model TTL wins over key/provider TTL. Model settings flow through
    combos, catalog names, and `provider/model` routes. Models page gained prompt
    cache and TTL controls. 120 tests.
+- (session 13) Multi-select request deletion. Added `POST /admin/api/requests/delete`
+   for explicitly selected ids, a transactional repository delete that removes
+   attempts/payloads/usage rows, skips pending requests, dedupes ids and chunks
+   large selections, and reports skipped ids. The Requests page gained row/page
+   checkboxes, cross-page selection scoped to the current filters, a bulk action
+   bar and confirmation dialog, plus empty-result page clamping so pagination stays
+   consistent after rows disappear.

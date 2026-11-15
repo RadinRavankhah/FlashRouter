@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ChevronLeft,
@@ -25,6 +25,7 @@ import {
 } from "../components";
 import type { RequestSummary } from "../types";
 import {
+  DeleteRequestsDialog,
   ExportDialog,
   PurgeDialog,
   type RequestFilters,
@@ -75,6 +76,8 @@ export default function Requests() {
   const [options, setOptions] = useState<FilterOptions | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [purgeOpen, setPurgeOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
 
   const q = searchParams.get("q") ?? "";
   const status = searchParams.get("status") ?? "";
@@ -125,6 +128,18 @@ export default function Requests() {
     }, 300);
     return () => window.clearTimeout(handle);
   }, [queryInput, q, updateParams]);
+
+  const selectionScope = useMemo(
+    () =>
+      [q, status, endpoint, provider, keyId, accountId, errorType, from, to, sort, size].join(
+        "|",
+      ),
+    [accountId, endpoint, errorType, from, keyId, provider, q, size, sort, status, to],
+  );
+
+  useEffect(() => {
+    setSelected(new Set());
+  }, [selectionScope]);
 
   useEffect(() => {
     api
@@ -192,10 +207,46 @@ export default function Requests() {
   const pages = Math.max(1, Math.ceil(total / size));
 
   useEffect(() => {
-    if (!loading && total > 0 && offset >= total) {
+    if (loading) return;
+    if (total === 0 && page !== 1) {
+      updateParams({ page: 1 }, false);
+    } else if (total > 0 && offset >= total) {
       updateParams({ page: Math.max(1, Math.ceil(total / size)) }, false);
     }
-  }, [loading, offset, size, total, updateParams]);
+  }, [loading, offset, page, size, total, updateParams]);
+
+  const pageIds = useMemo(() => items.map((item) => item.request_id), [items]);
+  const selectedCount = selected.size;
+  const allPageSelected =
+    pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const somePageSelected =
+    !allPageSelected && pageIds.some((id) => selected.has(id));
+
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = somePageSelected;
+  }, [somePageSelected]);
+
+  const toggleSelected = useCallback((requestId: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(requestId)) next.delete(requestId);
+      else next.add(requestId);
+      return next;
+    });
+  }, []);
+
+  const togglePage = useCallback(() => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (pageIds.every((id) => next.has(id))) {
+        for (const id of pageIds) next.delete(id);
+      } else {
+        for (const id of pageIds) next.add(id);
+      }
+      return next;
+    });
+  }, [pageIds]);
 
   const endpointOptions = useMemo(() => {
     const values = new Set(options?.endpoints ?? []);
@@ -591,10 +642,34 @@ export default function Requests() {
           />
         ) : (
           <>
+            {selectedCount > 0 && (
+              <div className="row-between bulk-bar">
+                <span className="muted">
+                  {formatNumber(selectedCount)} selected
+                </span>
+                <div className="row">
+                  <Button variant="ghost" onClick={() => setSelected(new Set())}>
+                    Clear
+                  </Button>
+                  <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+                    <Trash2 size={15} /> Delete selected
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="table-wrap" style={{ opacity: loading ? 0.65 : 1 }}>
               <table>
                 <thead>
                   <tr>
+                    <th className="select-col">
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        checked={allPageSelected}
+                        onChange={togglePage}
+                        aria-label="Select all requests on this page"
+                      />
+                    </th>
                     <th>Time</th>
                     <th>API</th>
                     <th>Requested</th>
@@ -615,6 +690,17 @@ export default function Requests() {
                       title={row.error_message ?? undefined}
                       onClick={() => navigate(`/requests/${row.request_id}`)}
                     >
+                      <td
+                        className="select-col"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selected.has(row.request_id)}
+                          onChange={() => toggleSelected(row.request_id)}
+                          aria-label={`Select request ${row.request_id}`}
+                        />
+                      </td>
                       <td>{formatRelative(row.created_at)}</td>
                       <td className="muted">{apiLabel(row.endpoint)}</td>
                       <td>{row.requested_model}</td>
@@ -684,6 +770,24 @@ export default function Requests() {
           onClose={() => setPurgeOpen(false)}
           filters={filters}
           onDone={() => setReloadKey((value) => value + 1)}
+        />
+      )}
+      {deleteOpen && selectedCount > 0 && (
+        <DeleteRequestsDialog
+          requestIds={Array.from(selected)}
+          onClose={() => setDeleteOpen(false)}
+          onDone={(result) => {
+            setDeleteOpen(false);
+            setSelected(new Set());
+            setReloadKey((value) => value + 1);
+            const skipped = result.skipped.length;
+            toast(
+              `Deleted ${formatNumber(result.deleted)} request${
+                result.deleted === 1 ? "" : "s"
+              }${skipped ? ` · skipped ${formatNumber(skipped)}` : ""}`,
+              result.deleted === 0 && skipped > 0 ? "error" : "ok",
+            );
+          }}
         />
       )}
     </>

@@ -9,7 +9,11 @@ import {
   formatNumber,
   useToast,
 } from "../components";
-import type { PurgePreview, PurgeResult } from "../types";
+import type {
+  DeleteRequestsResult,
+  PurgePreview,
+  PurgeResult,
+} from "../types";
 
 export type RequestFilters = Record<string, string | number>;
 
@@ -120,6 +124,65 @@ export function ExportDialog({
         <p className="muted" style={{ fontSize: 12 }}>
           JSONL keeps every stored payload, including raw streams. CSV is a flat
           one-row-per-request summary and never includes payload bodies.
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
+export function DeleteRequestsDialog({
+  onClose,
+  requestIds,
+  onDone,
+}: {
+  onClose: () => void;
+  requestIds: string[];
+  onDone: (result: DeleteRequestsResult) => void;
+}) {
+  const toast = useToast();
+  const [loading, setLoading] = useState(false);
+
+  const run = async () => {
+    setLoading(true);
+    try {
+      const result = await api.post<DeleteRequestsResult>(
+        "/admin/api/requests/delete",
+        { request_ids: requestIds },
+      );
+      onDone(result);
+    } catch (error) {
+      toast((error as Error).message || "Delete failed", "error");
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Delete selected requests"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={loading}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={run} disabled={loading}>
+            <Trash2 size={15} />
+            {loading
+              ? "Deleting…"
+              : `Delete ${formatNumber(requestIds.length)} request${requestIds.length === 1 ? "" : "s"}`}
+          </Button>
+        </>
+      }
+    >
+      <div className="stack">
+        <p>
+          {formatNumber(requestIds.length)} selected request
+          {requestIds.length === 1 ? "" : "s"} will be permanently deleted along
+          with their attempts, payloads and usage records. This cannot be undone.
+        </p>
+        <p className="muted">
+          In-flight (pending) requests are skipped automatically. Download an export
+          or use Clean up first if you need to keep an archive.
         </p>
       </div>
     </Modal>

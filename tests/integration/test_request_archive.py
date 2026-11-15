@@ -148,6 +148,144 @@ def test_purge_rejects_missing_or_future_cutoff(settings: Path):
         assert client.get("/admin/api/requests").json()["total"] == 1
 
 
+def test_bulk_delete_selected_requests_and_children(settings: Path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_completion())
+
+    client, _ = build_client(settings, handler)
+    with client:
+        ctx = _setup(client)
+        request_ids = [_send(client, ctx["key"]) for _ in range(3)]
+        keep = client.get("/admin/api/requests").json()["items"][0]["request_id"]
+        remove = [request_id for request_id in request_ids if request_id != keep]
+
+        response = client.post(
+            "/admin/api/requests/delete",
+            json={"request_ids": [*remove, remove[0]]},
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["requested"] == 2
+        assert result["deleted"] == 2
+        assert result["skipped"] == []
+
+        remaining = client.get("/admin/api/requests").json()
+        assert remaining["total"] == 1
+        assert remaining["items"][0]["request_id"] == keep
+        assert client.get("/admin/api/stats").json()["totals"]["requests"] == 1
+
+        with sqlite3.connect(settings.database_path) as conn:
+            for table in ("request_attempts", "payloads", "usage_records"):
+                rows = {
+                    row[0]
+                    for row in conn.execute(f"SELECT request_id FROM {table}")
+                }
+                assert keep in rows, table
+                assert not set(remove) & rows, table
+
+            assert (
+                client.get(f"/admin/api/requests/{remove[0]}").status_code == 400
+            )
+
+
+def test_bulk_delete_skips_pending_and_unknown_ids(settings: Path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_completion())
+
+    client, _ = build_client(settings, handler)
+    with client:
+        ctx = _setup(client)
+        request_id = _send(client, ctx["key"])
+
+        with sqlite3.connect(settings.database_path) as conn:
+            conn.execute(
+                "INSERT INTO requests(request_id, created_at, requested_model, stream, "
+                "endpoint, status) VALUES (?,?,?,?,?,?)",
+                (
+                    "req-pending",
+                    "2026-01-01 00:00:00.000000",
+                    "mock-model",
+                    0,
+                    "chat/completions",
+                    "pending",
+                ),
+            )
+            conn.commit()
+
+        response = client.post(
+            "/admin/api/requests/delete",
+            json={"request_ids": ["req-pending", "req-missing", request_id]},
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["requested"] == 3
+        assert result["deleted"] == 1
+        reasons = {item["request_id"]: item["reason"] for item in result["skipped"]}
+        assert reasons == {
+            "req-pending": "pending",
+            "req-missing": "not_found",
+        }
+
+        remaining = {
+            item["request_id"]
+            for item in client.get("/admin/api/requests").json()["items"]
+        }
+        assert remaining == {"req-pending"}
+
+
+def test_bulk_delete_validates_ids(settings: Path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_completion())
+
+    client, _ = build_client(settings, handler)
+    with client:
+        empty = client.post("/admin/api/requests/delete", json={"request_ids": []})
+        assert empty.status_code == 422
+
+        blank = client.post(
+            "/admin/api/requests/delete", json={"request_ids": ["  "]}
+        )
+        assert blank.status_code == 400
+
+
+def test_bulk_delete_keeps_pagination_offsets_consistent(settings: Path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_completion())
+
+    client, _ = build_client(settings, handler)
+    with client:
+        ctx = _setup(client)
+        for _ in range(3):
+            _send(client, ctx["key"])
+
+        first_page = client.get(
+            "/admin/api/requests", params={"limit": 1, "offset": 0}
+        ).json()
+        second_page = client.get(
+            "/admin/api/requests", params={"limit": 1, "offset": 1}
+        ).json()
+        assert first_page["total"] == 3
+        assert second_page["total"] == 3
+        target = second_page["items"][0]["request_id"]
+
+        client.post(
+            "/admin/api/requests/delete", json={"request_ids": [target]}
+        )
+
+        refetched = client.get(
+            "/admin/api/requests", params={"limit": 1, "offset": 1}
+        ).json()
+        assert refetched["total"] == 2
+        assert len(refetched["items"]) == 1
+        assert refetched["items"][0]["request_id"] != target
+
+        beyond = client.get(
+            "/admin/api/requests", params={"limit": 1, "offset": 5}
+        ).json()
+        assert beyond["total"] == 2
+        assert beyond["items"] == []
+
+
 def test_purge_defaults_to_dry_run(settings: Path):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=chat_completion())

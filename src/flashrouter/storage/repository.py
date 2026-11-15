@@ -33,6 +33,9 @@ _REQUEST_SORTS = {
     "cost": "r.cost DESC, r.id DESC",
 }
 
+# Stay well below SQLite's bound-parameter limit while deleting child rows.
+_DELETE_BATCH = 500
+
 
 def _decode_json(value: str | None, default: Any) -> Any:
     if not value:
@@ -1001,6 +1004,57 @@ class Repository:
                 batch.append(item)
             last_id = int(rows[-1]["id"])
             yield batch
+
+    async def delete_requests(self, request_ids: list[str]) -> dict[str, Any]:
+        """Delete the given requests and their child rows.
+
+        Pending (in-flight) requests are skipped so a live request can never lose
+        its row or child records. Unknown ids are reported back as not found.
+        """
+        unique_ids = list(dict.fromkeys(request_ids))
+        statuses: dict[str, str] = {}
+        for start in range(0, len(unique_ids), _DELETE_BATCH):
+            chunk = unique_ids[start : start + _DELETE_BATCH]
+            placeholders = ",".join("?" * len(chunk))
+            rows = await self._fetchall(
+                "SELECT request_id, status FROM requests "
+                f"WHERE request_id IN ({placeholders})",
+                tuple(chunk),
+            )
+            statuses.update({row["request_id"]: row["status"] for row in rows})
+
+        deletable: list[str] = []
+        skipped: list[dict[str, str]] = []
+        for request_id in unique_ids:
+            status = statuses.get(request_id)
+            if status is None:
+                skipped.append({"request_id": request_id, "reason": "not_found"})
+            elif status == "pending":
+                skipped.append({"request_id": request_id, "reason": "pending"})
+            else:
+                deletable.append(request_id)
+
+        if deletable:
+            try:
+                for start in range(0, len(deletable), _DELETE_BATCH):
+                    chunk = deletable[start : start + _DELETE_BATCH]
+                    placeholders = ",".join("?" * len(chunk))
+                    for table in (
+                        "payloads",
+                        "request_attempts",
+                        "usage_records",
+                        "requests",
+                    ):
+                        await self._conn.execute(
+                            f"DELETE FROM {table} WHERE request_id IN ({placeholders})",
+                            tuple(chunk),
+                        )
+                await self._conn.commit()
+            except Exception:
+                await self._conn.rollback()
+                raise
+
+        return {"deleted": len(deletable), "skipped": skipped}
 
     async def delete_staged_requests(self, batch_size: int = 1000) -> int:
         """Delete every staged request and its child rows. Returns count."""

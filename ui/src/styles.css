@@ -505,6 +505,24 @@ textarea {
 }
 
 /* -------------------------------------------------------------------- table */
+.bulk-bar {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.select-col {
+  width: 40px;
+  padding-right: 4px;
+}
+
+.select-col input {
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border-soft);
