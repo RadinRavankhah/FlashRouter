@@ -746,7 +746,7 @@ async def purge_requests_endpoint(request: Request, payload: PurgeIn) -> dict[st
     result = await purge_requests(
         _repo(request),
         request.app.state.settings.exports_dir,
-        before=parse_cutoff(payload.before),
+        before=parse_cutoff(payload.before, end_of_day=True),
         fmt=payload.format,
         include_payloads=payload.include_payloads,
         dry_run=payload.dry_run,

@@ -313,3 +313,11 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
    checkboxes, cross-page selection scoped to the current filters, a bulk action
    bar and confirmation dialog, plus empty-result page clamping so pagination stays
    consistent after rows disappear.
+- (session 14) Request clean-up accuracy. The purge dialog now ignores the page's
+   date-range filter (the cutoff is the only date control), offers Last 7 days /
+   Last 30 days / Everything up to now presets, and treats a date-only cutoff as
+   the end of that UTC day so same-day requests can be archived. Purge previews
+   also report how many requests match the active filters but are newer than the
+   cutoff, and the disabled button explains exactly which constraint is blocking.
+   Added Repository.count_requests, in_scope in dry runs, and same-day cutoff
+   coverage. 125 tests, ruff clean, ui rebuilt.

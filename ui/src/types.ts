@@ -198,6 +198,7 @@ export interface ArchiveFile {
 
 export interface PurgePreview {
   matched: number;
+  in_scope: number;
   before: string;
   format: string;
   dry_run: true;

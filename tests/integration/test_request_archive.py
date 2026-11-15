@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -90,6 +91,7 @@ def test_purge_preview_export_and_delete(settings: Path):
             json={"before": "2026-01-01", "dry_run": True},
         ).json()
         assert preview["matched"] == 2
+        assert preview["in_scope"] == 3
         assert client.get("/admin/api/requests").json()["total"] == 3
 
         export = client.get(
@@ -127,6 +129,31 @@ def test_purge_preview_export_and_delete(settings: Path):
             for request_id in old_ids:
                 assert request_id in download.text
             assert newest not in download.text
+
+
+def test_purge_date_only_cutoff_includes_same_day(settings: Path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_completion())
+
+    client, _ = build_client(settings, handler)
+    with client:
+        ctx = _setup(client)
+        _send(client, ctx["key"])
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
+
+        same_day = client.post(
+            "/admin/api/requests/purge",
+            json={"before": today, "dry_run": True},
+        ).json()
+        assert same_day["matched"] == 1
+        assert same_day["in_scope"] == 1
+
+        too_old = client.post(
+            "/admin/api/requests/purge",
+            json={"before": "2020-01-01", "dry_run": True},
+        ).json()
+        assert too_old["matched"] == 0
+        assert too_old["in_scope"] == 1
 
 
 def test_purge_rejects_missing_or_future_cutoff(settings: Path):

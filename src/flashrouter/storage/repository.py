@@ -906,6 +906,42 @@ class Repository:
             params.extend([pattern] * (len(text_columns) + 4))
         return clauses, params
 
+    async def count_requests(
+        self,
+        *,
+        exclude_pending: bool = True,
+        status: str | None = None,
+        model: str | None = None,
+        key_id: int | None = None,
+        endpoint: str | None = None,
+        q: str | None = None,
+        provider: str | None = None,
+        account_id: int | None = None,
+        error_type: str | None = None,
+        from_ts: str | None = None,
+        to_ts: str | None = None,
+    ) -> int:
+        """Count requests matching the filters without staging any ids."""
+        clauses, params = self._request_filter_clause(
+            status=status,
+            model=model,
+            key_id=key_id,
+            endpoint=endpoint,
+            q=q,
+            provider=provider,
+            account_id=account_id,
+            error_type=error_type,
+            from_ts=from_ts,
+            to_ts=to_ts,
+        )
+        if exclude_pending:
+            clauses.append("r.status <> 'pending'")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        row = await self._fetchone(
+            f"SELECT COUNT(*) AS n FROM requests r {where}", tuple(params)
+        )
+        return int(row["n"]) if row else 0
+
     async def stage_request_ids(
         self,
         *,

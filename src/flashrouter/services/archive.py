@@ -86,12 +86,15 @@ def parse_timestamp(
     return parsed.strftime(TIME_FORMAT)
 
 
-def parse_cutoff(value: str | None) -> str:
+def parse_cutoff(value: str | None, *, end_of_day: bool = False) -> str:
     if value is None or not value.strip():
         raise bad_request("A cutoff date is required", param="before")
+    text = value.strip()
     parsed = _parse_datetime(value, "before")
     if parsed > datetime.now(UTC):
         raise bad_request("Cutoff date must not be in the future", param="before")
+    if end_of_day and len(text) == 10:
+        parsed += timedelta(days=1)
     return parsed.strftime(TIME_FORMAT)
 
 
@@ -235,8 +238,10 @@ async def purge_requests(
                 **cleaned,
             )
             await repo.clear_staged_requests()
+            in_scope = await repo.count_requests(exclude_pending=True, **cleaned)
         return {
             "matched": matched,
+            "in_scope": in_scope,
             "before": before,
             "format": fmt,
             "dry_run": True,

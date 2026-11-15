@@ -25,6 +25,17 @@ function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+const CUTOFF_PRESETS = [
+  { label: "Last 7 days", days: 7 },
+  { label: "Last 30 days", days: 30 },
+  { label: "Everything up to now", days: 0 },
+];
+
+function cutoffForDays(days: number): string {
+  if (days === 0) return todayUtc();
+  return new Date(Date.now() - days * 24 * 3600_000).toISOString().slice(0, 10);
+}
+
 function queryString(
   filters: RequestFilters,
   extra: Record<string, string | number | boolean>,
@@ -196,10 +207,12 @@ export function DeleteRequestsDialog({
 export function PurgeDialog({
   onClose,
   filters,
+  hasDateFilter,
   onDone,
 }: {
   onClose: () => void;
   filters: RequestFilters;
+  hasDateFilter: boolean;
   onDone: () => void;
 }) {
   const toast = useToast();
@@ -238,6 +251,13 @@ export function PurgeDialog({
     }
   };
 
+  const applyCutoff = (value: string) => {
+    setCutoff(value);
+    setPreview(null);
+    setResult(null);
+    setConfirm("");
+  };
+
   const runPurge = async () => {
     setLoading(true);
     try {
@@ -267,7 +287,9 @@ export function PurgeDialog({
       : preview === null
         ? "Click Preview first to see how many requests match."
         : preview.matched === 0
-          ? "No requests match these filters. Pick an earlier cutoff or clear filters."
+          ? preview.in_scope > 0
+            ? `All ${formatNumber(preview.in_scope)} matching request${preview.in_scope === 1 ? "" : "s"} are newer than the cutoff (${cutoff}). Move the cutoff forward or choose “Everything up to now”.`
+            : "No requests match the active filters."
           : !confirmed
             ? "Type DELETE above to confirm."
             : null;
@@ -308,21 +330,39 @@ export function PurgeDialog({
           permanently deleted from the database. Pending requests are never touched.
         </p>
         <FilterNote filters={filters} />
+        {hasDateFilter && (
+          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+            The page date range is ignored here; only the cutoff below decides what
+            is archived.
+          </p>
+        )}
 
         <div className="row">
-          <Field label="Delete requests created before (UTC)">
+          <Field label="Archive requests created before end of (UTC)">
             <input
               type="date"
               value={cutoff}
               max={todayUtc()}
-              onChange={(event) => {
-                setCutoff(event.target.value);
-                setPreview(null);
-                setResult(null);
-                setConfirm("");
-              }}
+              onChange={(event) => applyCutoff(event.target.value)}
             />
           </Field>
+        </div>
+
+        <div className="row" style={{ marginTop: -4 }}>
+          {CUTOFF_PRESETS.map((preset) => {
+            const value = cutoffForDays(preset.days);
+            return (
+              <Button
+                key={preset.label}
+                className="btn-sm"
+                variant={cutoff === value ? "primary" : "secondary"}
+                onClick={() => applyCutoff(value)}
+                disabled={loading}
+              >
+                {preset.label}
+              </Button>
+            );
+          })}
         </div>
 
         <Toggle
@@ -340,7 +380,9 @@ export function PurgeDialog({
           <div className="card" style={{ padding: 12 }}>
             <strong>
               {preview.matched === 0
-                ? "No requests match these filters."
+                ? preview.in_scope > 0
+                  ? "Nothing is older than the cutoff yet."
+                  : "No requests match the active filters."
                 : `${formatNumber(preview.matched)} request${preview.matched === 1 ? "" : "s"} will be archived and deleted.`}
             </strong>
             <p className="muted" style={{ margin: "6px 0 0" }}>

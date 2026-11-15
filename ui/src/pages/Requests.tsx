@@ -388,6 +388,13 @@ export default function Requests() {
     return result;
   }, [accountId, endpoint, errorType, from, keyId, provider, q, status, to]);
 
+  const purgeFilters = useMemo<RequestFilters>(() => {
+    const result: RequestFilters = { ...filters };
+    delete result.from;
+    delete result.to;
+    return result;
+  }, [filters]);
+
   return (
     <>
       <PageHeader
@@ -768,7 +775,8 @@ export default function Requests() {
       {purgeOpen && (
         <PurgeDialog
           onClose={() => setPurgeOpen(false)}
-          filters={filters}
+          filters={purgeFilters}
+          hasDateFilter={Boolean(from || to)}
           onDone={() => setReloadKey((value) => value + 1)}
         />
       )}
