@@ -21,6 +21,10 @@ function defaultCutoff(): string {
   return new Date(Date.now() - 30 * 24 * 3600_000).toISOString().slice(0, 10);
 }
 
+function todayUtc(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 function queryString(
   filters: RequestFilters,
   extra: Record<string, string | number | boolean>,
@@ -251,12 +255,22 @@ export function PurgeDialog({
     }
   };
 
+  const confirmed = confirm.trim().toUpperCase() === "DELETE";
+
   const canDelete =
-    preview !== null &&
-    preview.matched > 0 &&
-    confirm.trim() === "DELETE" &&
-    !loading &&
-    result === null;
+    preview !== null && preview.matched > 0 && confirmed && !loading && result === null;
+
+  const lockedReason = loading
+    ? "Working…"
+    : result !== null
+      ? null
+      : preview === null
+        ? "Click Preview first to see how many requests match."
+        : preview.matched === 0
+          ? "No requests match these filters. Pick an earlier cutoff or clear filters."
+          : !confirmed
+            ? "Type DELETE above to confirm."
+            : null;
 
   return (
     <Modal
@@ -276,7 +290,12 @@ export function PurgeDialog({
             <Button onClick={runPreview} disabled={loading || !cutoff}>
               Preview
             </Button>
-            <Button variant="danger" onClick={runPurge} disabled={!canDelete}>
+            <Button
+              variant="danger"
+              onClick={runPurge}
+              disabled={!canDelete}
+              title={lockedReason ?? undefined}
+            >
               <Trash2 size={15} /> Archive & delete
             </Button>
           </>
@@ -295,6 +314,7 @@ export function PurgeDialog({
             <input
               type="date"
               value={cutoff}
+              max={todayUtc()}
               onChange={(event) => {
                 setCutoff(event.target.value);
                 setPreview(null);
@@ -392,6 +412,12 @@ export function PurgeDialog({
               autoComplete="off"
             />
           </Field>
+        )}
+
+        {!result && lockedReason && (
+          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+            {lockedReason}
+          </p>
         )}
       </div>
     </Modal>
