@@ -112,6 +112,10 @@ class ModelPriceIn(BaseModel):
     cache_ttl: str = ""
 
 
+class ModelPinIn(BaseModel):
+    pinned: bool = True
+
+
 class SettingsIn(BaseModel):
     token_saver: bool | None = None
 
@@ -651,6 +655,14 @@ async def update_model(
     if not changed:
         raise bad_request("Model not found", param="model_id")
     return {"updated": model_id}
+
+
+@router.post("/models/{model_id}/pin")
+async def pin_model(request: Request, model_id: int, payload: ModelPinIn) -> dict[str, Any]:
+    model = await _repo(request).set_model_pinned(model_id, payload.pinned)
+    if model is None:
+        raise bad_request("Model not found", param="model_id")
+    return model
 
 
 @router.delete("/models/{model_id}")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 MIGRATIONS: dict[int, str] = {
     1: """
@@ -202,5 +202,9 @@ MIGRATIONS: dict[int, str] = {
     7: """
     ALTER TABLE models ADD COLUMN cache_policy TEXT NOT NULL DEFAULT 'auto';
     ALTER TABLE models ADD COLUMN cache_ttl TEXT NOT NULL DEFAULT '';
+    """,
+    8: """
+    ALTER TABLE models ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE models ADD COLUMN pin_position INTEGER NOT NULL DEFAULT 0;
     """,
 }

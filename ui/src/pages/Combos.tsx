@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2, Waypoints } from "lucide-react";
 import { api, ApiError } from "../api";
+import ModelPicker from "../ModelPicker";
 import {
   Badge,
   Button,
@@ -21,12 +22,14 @@ function ComboModal({
   models,
   onClose,
   onSaved,
+  onTogglePin,
 }: {
   combo?: Combo;
   providers: Provider[];
   models: ModelEntry[];
   onClose: () => void;
   onSaved: () => void;
+  onTogglePin: (model: ModelEntry) => void;
 }) {
   const editing = Boolean(combo);
   const toast = useToast();
@@ -136,8 +139,6 @@ function ComboModal({
       ) : (
         <div className="stack">
           {targets.map((target, index) => {
-            const providerModels = models.filter((m) => m.provider_id === target.provider_id);
-            const listId = `models-${index}`;
             return (
               <div className="combo-target" key={index}>
                 <span className="order-index">{index + 1}</span>
@@ -151,17 +152,17 @@ function ComboModal({
                     </option>
                   ))}
                 </select>
-                <input
-                  list={listId}
+                <ModelPicker
                   value={target.model}
-                  onChange={(event) => update(index, { model: event.target.value })}
-                  placeholder="model id"
+                  providerId={target.provider_id}
+                  providers={providers}
+                  models={models}
+                  onModelChange={(model) => update(index, { model })}
+                  onSelectModel={(model) =>
+                    update(index, { provider_id: model.provider_id, model: model.model })
+                  }
+                  onTogglePin={onTogglePin}
                 />
-                <datalist id={listId}>
-                  {providerModels.map((model) => (
-                    <option key={model.id} value={model.model} />
-                  ))}
-                </datalist>
                 <div className="row">
                   <button className="icon-btn" onClick={() => move(index, -1)} title="Move up">
                     <ArrowUp size={14} />
@@ -239,6 +240,39 @@ export default function Combos() {
       refresh();
     } catch (error) {
       toast(error instanceof ApiError ? error.message : "Delete failed", "error");
+    }
+  };
+
+  const togglePin = async (model: ModelEntry) => {
+    const next = !model.pinned;
+    const label = model.display_name || model.model;
+    setModels((prev) => {
+      const position = next
+        ? prev.reduce((max, entry) => Math.max(max, entry.pin_position), 0) + 1
+        : 0;
+      return prev.map((entry) =>
+        entry.id === model.id
+          ? { ...entry, pinned: next, pin_position: position }
+          : entry,
+      );
+    });
+    try {
+      const updated = await api.post<ModelEntry>(`/admin/api/models/${model.id}/pin`, {
+        pinned: next,
+      });
+      setModels((prev) =>
+        prev.map((entry) => (entry.id === model.id ? { ...entry, ...updated } : entry)),
+      );
+      toast(next ? `${label} pinned` : `${label} unpinned`);
+    } catch (error) {
+      setModels((prev) =>
+        prev.map((entry) =>
+          entry.id === model.id
+            ? { ...entry, pinned: model.pinned, pin_position: model.pin_position }
+            : entry,
+        ),
+      );
+      toast(error instanceof ApiError ? error.message : "Pin failed", "error");
     }
   };
 
@@ -322,6 +356,7 @@ export default function Combos() {
           models={models}
           onClose={() => setModal(null)}
           onSaved={refresh}
+          onTogglePin={togglePin}
         />
       )}
     </>

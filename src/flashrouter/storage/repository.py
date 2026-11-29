@@ -65,6 +65,13 @@ def _combo(row: Any) -> dict[str, Any]:
     return data
 
 
+def _model(row: Any) -> dict[str, Any]:
+    data = dict(row)
+    data["enabled"] = bool(data.get("enabled"))
+    data["pinned"] = bool(data.get("pinned"))
+    return data
+
+
 def _key(row: Any) -> dict[str, Any]:
     data = dict(row)
     data["enabled"] = bool(data.get("enabled"))
@@ -292,7 +299,31 @@ class Repository:
             rows = await self._fetchall(
                 base + " WHERE m.provider_id=? ORDER BY m.model", (provider_id,)
             )
-        return [dict(row) for row in rows]
+        return [_model(row) for row in rows]
+
+    async def set_model_pinned(self, model_id: int, pinned: bool) -> dict[str, Any] | None:
+        """Pin or unpin a catalog model; pins keep the order they were pinned in."""
+        existing = await self._fetchone("SELECT id, pinned FROM models WHERE id=?", (model_id,))
+        if existing is None:
+            return None
+        if pinned and not existing["pinned"]:
+            row = await self._fetchone(
+                "SELECT COALESCE(MAX(pin_position), 0) + 1 AS next FROM models"
+            )
+            await self._write(
+                "UPDATE models SET pinned=1, pin_position=? WHERE id=?",
+                (int(row["next"]) if row else 1, model_id),
+            )
+        elif not pinned and existing["pinned"]:
+            await self._write(
+                "UPDATE models SET pinned=0, pin_position=0 WHERE id=?", (model_id,)
+            )
+        row = await self._fetchone(
+            "SELECT m.*, p.name AS provider_name FROM models m "
+            "JOIN providers p ON p.id=m.provider_id WHERE m.id=?",
+            (model_id,),
+        )
+        return _model(row) if row else None
 
     async def upsert_model(
         self,

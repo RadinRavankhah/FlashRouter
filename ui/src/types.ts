@@ -82,6 +82,8 @@ export interface ModelEntry {
   cache_policy: string;
   cache_ttl: string;
   enabled: boolean;
+  pinned: boolean;
+  pin_position: number;
   source: string;
 }
 

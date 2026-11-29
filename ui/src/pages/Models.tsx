@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Coins, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Coins, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api";
 import {
   Button,
@@ -66,6 +66,7 @@ export default function Models() {
   const [form, setForm] = useState<ModelForm>(EMPTY_FORM);
   const [query, setQuery] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
+  const [pinnedOnly, setPinnedOnly] = useState(false);
   const [offset, setOffset] = useState(0);
 
   const load = useCallback(async () => {
@@ -89,7 +90,8 @@ export default function Models() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return models.filter((model) => {
+    const rows = models.filter((model) => {
+      if (pinnedOnly && !model.pinned) return false;
       if (providerFilter && String(model.provider_id) !== providerFilter) return false;
       if (!needle) return true;
       return (
@@ -98,11 +100,22 @@ export default function Models() {
         model.provider_name.toLowerCase().includes(needle)
       );
     });
-  }, [models, providerFilter, query]);
+    // Pinned models float to the top in the order they were pinned; everything
+    // else keeps the catalog order returned by the API (stable sort).
+    return [...rows].sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (a.pinned && b.pinned && a.pin_position !== b.pin_position) {
+        return a.pin_position - b.pin_position;
+      }
+      return 0;
+    });
+  }, [models, pinnedOnly, providerFilter, query]);
+
+  const pinnedCount = useMemo(() => models.filter((model) => model.pinned).length, [models]);
 
   useEffect(() => {
     setOffset(0);
-  }, [query, providerFilter]);
+  }, [query, providerFilter, pinnedOnly]);
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const page = Math.min(Math.floor(offset / PAGE_SIZE) + 1, pages);
@@ -117,6 +130,7 @@ export default function Models() {
   const clearFilters = () => {
     setQuery("");
     setProviderFilter("");
+    setPinnedOnly(false);
   };
 
   const openCreate = () => {
@@ -194,6 +208,39 @@ export default function Models() {
     }
   };
 
+  const togglePin = async (model: ModelEntry) => {
+    const next = !model.pinned;
+    const label = model.display_name || model.model;
+    setModels((prev) => {
+      const position = next
+        ? prev.reduce((max, entry) => Math.max(max, entry.pin_position), 0) + 1
+        : 0;
+      return prev.map((entry) =>
+        entry.id === model.id
+          ? { ...entry, pinned: next, pin_position: position }
+          : entry,
+      );
+    });
+    try {
+      const updated = await api.post<ModelEntry>(`/admin/api/models/${model.id}/pin`, {
+        pinned: next,
+      });
+      setModels((prev) =>
+        prev.map((entry) => (entry.id === model.id ? { ...entry, ...updated } : entry)),
+      );
+      toast(next ? `${label} pinned` : `${label} unpinned`);
+    } catch (error) {
+      setModels((prev) =>
+        prev.map((entry) =>
+          entry.id === model.id
+            ? { ...entry, pinned: model.pinned, pin_position: model.pin_position }
+            : entry,
+        ),
+      );
+      toast(error instanceof ApiError ? error.message : "Pin failed", "error");
+    }
+  };
+
   if (loading) return <Spinner label="Loading models…" />;
 
   const dialogOpen = creating || editing !== null;
@@ -230,13 +277,21 @@ export default function Models() {
               </option>
             ))}
           </select>
-          {(query || providerFilter) && (
+          {(query || providerFilter || pinnedOnly) && (
             <Button variant="ghost" onClick={clearFilters}>
               Clear
             </Button>
           )}
+          <button
+            className={`chip ${pinnedOnly ? "chip-active" : ""}`}
+            onClick={() => setPinnedOnly((value) => !value)}
+            title="Show pinned models only"
+          >
+            <Star size={12} fill={pinnedOnly ? "currentColor" : "none"} /> Pinned
+          </button>
           <span className="muted">
             {formatNumber(filtered.length)} of {formatNumber(models.length)} models
+            {pinnedCount > 0 && ` · ${formatNumber(pinnedCount)} pinned`}
           </span>
         </div>
       </Card>
@@ -259,6 +314,7 @@ export default function Models() {
               <table>
                 <thead>
                   <tr>
+                    <th className="pin-col" aria-label="Pinned" />
                     <th>Provider</th>
                     <th>Model</th>
                     <th>Input / 1M</th>
@@ -272,7 +328,17 @@ export default function Models() {
                 </thead>
                 <tbody>
                   {pageItems.map((model) => (
-                    <tr key={model.id}>
+                    <tr key={model.id} className={model.pinned ? "pinned-row" : undefined}>
+                      <td className="pin-col">
+                        <button
+                          className={`icon-btn pin-btn ${model.pinned ? "pin-on" : ""}`}
+                          onClick={() => togglePin(model)}
+                          title={model.pinned ? "Unpin model" : "Pin model"}
+                          aria-pressed={model.pinned}
+                        >
+                          <Star size={14} fill={model.pinned ? "currentColor" : "none"} />
+                        </button>
+                      </td>
                       <td>{model.provider_name}</td>
                       <td>
                         <span>{model.display_name || model.model}</span>
