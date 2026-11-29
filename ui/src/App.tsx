@@ -47,7 +47,7 @@ function Sidebar() {
         <div className="brand-mark">F</div>
         <div>
           <div className="brand-name">FlashRouter</div>
-          <div className="brand-sub">OpenAI-compatible router</div>
+          <div className="brand-sub">OpenAI + Anthropic router</div>
         </div>
       </div>
       {NAV.map(({ to, label, icon: Icon, end }) => (

@@ -61,7 +61,6 @@ class Settings:
     data_dir: Path = field(default_factory=default_data_dir)
     config_path: Path = field(default_factory=resolve_config_path)
     token_saver: bool = True
-    max_retries: int = 2
     connect_timeout: float = 10.0
     request_timeout: float = 300.0
     # Character cap for stored request/response payloads. 0 means unlimited.
@@ -150,8 +149,6 @@ def load_config(path: Path | None = None) -> Settings:
         if isinstance(gateway, dict):
             if "token_saver" in gateway:
                 settings.token_saver = bool(gateway["token_saver"])
-            if "max_retries" in gateway:
-                settings.max_retries = _coerce_int(gateway["max_retries"], "gateway.max_retries")
             if "connect_timeout" in gateway:
                 settings.connect_timeout = _coerce_float(
                     gateway["connect_timeout"], "gateway.connect_timeout"

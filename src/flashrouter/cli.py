@@ -31,7 +31,7 @@ from flashrouter.storage.repository import Repository
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="flashrouter",
-        description="Local-first, OpenAI-compatible LLM router with auto-fallback",
+        description="Local-first OpenAI- and Anthropic-compatible LLM router with auto-fallback",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command")
