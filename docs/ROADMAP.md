@@ -58,21 +58,27 @@ Open `http://127.0.0.1:20128` → add a provider → create a combo → use `/v1
 2. Resolve `model` → ordered candidate targets:
    combo name → `provider/model` → catalog entry → `404 model_not_found`.
 3. For each candidate (fallback order):
-   - Choose eligible account (enabled, not cooling, under quota): priority then weighted
+   - Choose an eligible account (enabled, not cooling): priority then weighted
      round-robin.
-   - Apply RTK token saver to `role: "tool"` message content.
-   - Dispatch to `base_url` + the mirrored endpoint (`/chat/completions`,
-     `/responses`, `/messages`, `/messages/count_tokens`) with the account secret.
+   - Apply the RTK token saver to `chat/completions` `role: "tool"` content when
+     explicit cache-marker injection is off.
+   - Apply the prompt-cache policy (markers / stable `prompt_cache_key`), then dispatch
+     to `base_url` + the mirrored endpoint (`/chat/completions`, `/responses`,
+     `/messages`, `/messages/count_tokens`) with the account secret.
    - **Streaming:** pass through SSE incrementally; never buffer the whole response for
      the client.
-4. Failure handling:
-   - Before any bytes to client: retry transient (429 / 5xx / timeout / connect) with
-     backoff + jitter, honor `Retry-After`; put account in cooldown on auth/quota; fall
-     back to the next target.
+4. Failure handling (only before any bytes reach the client):
+   - On 429 / 401 / 403 / 402: cool the account, then fall back to the next eligible
+     account or target.
+   - On 5xx / 408 / 504 / timeouts / connection errors: fall back without cooling.
+   - `400`, `404` and `422` stop the chain and are returned to the client. Other
+     non-retryable 4xx responses currently fall through to the next target.
+   - There is no same-target retry/backoff loop and `Retry-After` is not honored;
+     transient failures move on immediately.
    - After bytes streamed: abort/close only — never splice another model's output.
-   - `400`-class = client error; surface, do not blindly swap models.
-5. Persist request (before dispatch), attempts, payloads, usage/cost. Storage failures
-   never break a response but are surfaced in health.
+5. Persist request (before dispatch), attempts, payloads, usage/cost. Stream
+   finalization is best-effort and logged; pre-dispatch or non-streamed storage
+   failures can still fail the request, and health does not report them yet.
 
 ## Modules (target layout)
 
@@ -80,26 +86,28 @@ Open `http://127.0.0.1:20128` → add a provider → create a combo → use `/v1
 src/flashrouter/
   __init__.py            # single-source version
   __main__.py
-  cli.py                 # run/doctor/backup/restore/reset-admin/version/open
-  config.py              # minimal TOML + env: server, admin token, data dir, seeds
+  cli.py                 # run/doctor/backup/restore/reset-admin/requests/version/open
+  config.py              # optional TOML + env: server, admin token, gateway defaults
   app.py                 # FastAPI factory, lifespan, middleware, static/SPA
-  errors.py              # OpenAI-style error envelopes
+  errors.py              # OpenAI/Anthropic error envelopes
   logging.py             # operation logging + request ids
-  providers/presets.py   # built-in OpenAI-compatible presets
+  providers/presets.py   # OpenAI- and Anthropic-compatible presets
+  providers/pricing.py   # upstream model-price extraction
   routing/engine.py      # resolve model -> candidates, account selection
   services/engine.py     # orchestration: proxy, fallback, logging, usage
+  services/caching.py    # prompt-cache policy + cache_control injection
   services/archive.py    # request export (JSONL/CSV) + archive-then-delete
   services/usage.py      # usage normalization + cost estimate
-  savers/rtk.py          # tool_result compression
+  savers/rtk.py          # tool-output compression
   storage/database.py    # aiosqlite connect + migrate
   storage/migrations.py  # schema versions
   storage/repository.py  # CRUD, request log, stats
-  api/inference.py       # /v1/chat/completions, /v1/messages, /v1/models, /v1/responses
+  api/inference.py       # /v1/chat/completions, /v1/messages(+count_tokens), /v1/models, /v1/responses
   api/admin.py           # /admin/api/*
   transport/http.py      # pooled httpx clients
   transport/headers.py   # header allowlist/filtering
   transport/urls.py      # safe URL joining
-tests/                   # unit + integration (mock upstream) + e2e smoke
+tests/                   # unit + integration (mock upstream)
 ui/                      # React/Vite dashboard -> committed ui/dist
 docs/ROADMAP.md          # this file
 ```
@@ -114,7 +122,8 @@ docs/ROADMAP.md          # this file
   `GET .../accounts/{id}/reveal`, `POST .../accounts/{id}/test`
 - `GET/POST /admin/api/combos`, `PUT/DELETE /admin/api/combos/{id}`
   (target order is the `targets` array on update)
-- `GET/POST /admin/api/models`, `PUT/DELETE /admin/api/models/{id}` (pricing)
+- `GET/POST /admin/api/models`, `PUT/DELETE /admin/api/models/{id}` (pricing),
+  `POST /admin/api/models/{id}/pin` (`{"pinned": bool}`, favorite models)
 - `GET/POST /admin/api/keys`, `PUT/DELETE /admin/api/keys/{id}`,
   `GET .../keys/{id}/reveal`
 - `GET /admin/api/requests` (free-text `q`, status, model substring, endpoint,
@@ -143,6 +152,7 @@ docs/ROADMAP.md          # this file
 | M9 | Prompt-cache injection, key/provider cache policy, cache affinity, cache-write pricing | done |
 | M10 | Cache-optimized defaults, stable `prompt_cache_key`, 2x write pricing, discovery write prices | done |
 | M11 | Lossless payload capture, request export, archive-then-delete, CLI | done |
+| M12 | Pinned (favorite) models: Models page stars + combo picker | done |
 
 ## Archiving requests
 
@@ -154,7 +164,8 @@ Stored requests can be exported and removed without losing history:
 - `POST /admin/api/requests/purge` always writes an archive first, then deletes
   exactly the exported ids. `format=both` writes JSONL and CSV from the same
   snapshot. `dry_run` defaults to `true`, `before` is required and exclusive, and
-  pending requests are never deleted.
+  pending requests are never deleted. A date-only purge cutoff means the end of
+  that UTC day; export and the CLI treat it as midnight UTC.
 - `POST /admin/api/requests/delete` ({`request_ids`: [...]}) permanently deletes
   selected rows and their attempts, payloads and usage records without archiving;
   pending requests are skipped and reported. The dashboard supports per-page
@@ -185,7 +196,7 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
 
 ## Status
 
-- **Phase:** M0–M11 complete.
+- **Phase:** M0–M12 complete.
 - **Working now:**
   - New core package (config, storage/migrations, repository, providers presets,
     router, engine, RTK saver, usage).
@@ -198,6 +209,9 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
   - Full admin API + redesigned React dashboard (built into `ui/dist`).
   - Cache read/write token tracking, per-model pricing (including cache-read price)
     and a Models page with search, provider filtering, and pagination.
+  - Pinned models (favorites): `models.pinned`/`pin_position` (schema v8), a star
+    toggle on the Models page with a "Pinned only" filter, and a cross-provider
+    "Pinned" group in the combo editor's model picker.
   - Automatic Anthropic `cache_control` injection (system/tools/assistant/final tool
     results, four-breakpoint budget), provider cache-marker capability, per-key
     cache policy/TTL, cache-aware account affinity, and cache-write pricing
@@ -213,7 +227,7 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
     selection; selected requests delete with their children while pending rows are
     skipped, and page offsets clamp safely when the last page empties.
   - CLI: run/doctor/backup/restore/reset-admin/requests/version/open + bootstrap launchers.
-  - 124 tests passing; ruff clean; `ui` builds.
+  - 130 tests passing; ruff clean; `ui` builds.
 - **Known gaps / next:**
   - Add more tests (cooldown, admin CRUD, RTK edge cases, restore CLI).
   - No chat↔messages translation; `/v1/responses` and `/v1/messages` are
@@ -321,3 +335,19 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
    cutoff, and the disabled button explains exactly which constraint is blocking.
    Added Repository.count_requests, in_scope in dry runs, and same-day cutoff
    coverage. 125 tests, ruff clean, ui rebuilt.
+- (session 15) Pinned (favorite) models. Schema v8 adds `models.pinned` and
+   `models.pin_position`; `POST /admin/api/models/{id}/pin` pins/unpins in pin
+   order (idempotent, 400 for unknown ids), and `GET /admin/api/models` now
+   returns `pinned`/`enabled` as booleans. The Models page gains a per-row star
+   with optimistic rollback, pinned rows float to the top in pin order, and a
+   "Pinned only" filter. The combo editor replaces its `<input list>`/`<datalist>`
+   with a `ModelPicker` dropdown: a cross-provider "Pinned" group that fills both
+   provider and model in one click, the selected provider's remaining catalog,
+   free-text entry, inline pin toggles, and keyboard navigation. 130 tests, ruff
+   clean, ui rebuilt.
+- (session 16) Documentation audit against the code. README now covers pinned
+   models and bulk request deletion, corrects the client-error wording, archive
+   download path, date-only cutoff behavior, export-format scope, and the scope
+   of `force` cache markers. AGENTS scope now includes Anthropic Messages
+   pass-through. ROADMAP lifecycle, module list, archiving notes, and
+   storage-failure caveat now match the code.

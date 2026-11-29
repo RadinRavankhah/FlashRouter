@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Project: FlashRouter — a local-first OpenAI-compatible LLM router (Python/FastAPI + React dashboard).
+Project: FlashRouter — a local-first LLM router exposing OpenAI-compatible and Anthropic-compatible endpoints (Python/FastAPI + React dashboard).
 See `docs/ROADMAP.md` for the current plan and session status.
 
 ## Environment
@@ -35,13 +35,15 @@ Windows PowerShell uses `& .venv\Scripts\pytest.exe -q` etc.
 
 ## Conventions
 
-- Scope is **OpenAI-compatible providers only** (no Anthropic/Gemini-native translation).
+- Scope is **OpenAI-compatible providers plus Anthropic Messages pass-through**
+  (no translation between API styles; no Gemini-native protocol).
 - Never forward client `Authorization`/cookies upstream; use the selected account secret.
 - Fall back to another target only **before** any bytes are streamed to the client.
 - Cost values are estimates, not billing. Cost uses per-model input/output prices
   plus an optional discounted `price_cache_in`; cache tokens are subsets of input.
 - Prompt caching: Anthropic needs `cache_control` markers (injected by
   `services/caching.py`); DeepSeek/OpenAI/Gemini cache automatically and get a
-  stable hashed `prompt_cache_key` plus account affinity. Never inject markers
-  into a provider unless its `cache_markers` capability allows it. Cache writes
-  default to 2× input unless a model sets `price_cache_write`.
+  stable hashed `prompt_cache_key` plus account affinity. Under `auto`, never
+  inject markers into a provider unless its `cache_markers` capability allows
+  it; `force` is the explicit override. Cache writes default to 2× input unless
+  a model sets `price_cache_write`.

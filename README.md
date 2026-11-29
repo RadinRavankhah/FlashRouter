@@ -40,7 +40,8 @@ providers with **combos**, **multi-account rotation**, **auto-fallback** and a
 - **API key scopes** — restrict a key to specific combo/model names, and set a
   per-key prompt-cache policy and TTL.
 - **Combos** — ordered fallback chains selected by the model name clients send.
-  Individual targets and providers can be disabled without deleting them.
+  Whole combos and providers can be disabled without deleting them; individual
+  targets also carry an `enabled` flag in the admin API and are skipped when off.
 - **Auto-fallback** — on `429`, `401/403`, `402`, `5xx`, timeouts and connection
   failures it moves to the next eligible account or combo target. `429`,
   `401/403` and `402` also cool the account; `5xx`, timeouts and connection
@@ -56,9 +57,13 @@ providers with **combos**, **multi-account rotation**, **auto-fallback** and a
 - **Usage & cost tracking** — records input/output **and cache read/write tokens**,
   with per-model pricing, discounted cache-read rates, cache-write pricing, and
   automatic price import during discovery when the provider exposes it.
-- **Dashboard** — providers, accounts, combos, models/pricing, API keys, request
-  search/filtering, request details, usage charts, and settings (token-saver
-  toggle, browser-local admin token, storage health).
+- **Pinned models** — star models on the Models page to float them to the top,
+  filter the table to pinned only, and pick them from a cross-provider "Pinned"
+  group in the combo editor.
+- **Dashboard** — providers, accounts, combos, models/pricing (with pinned
+  favorites), API keys, request search/filtering, request details, JSONL/CSV
+  exports, archive clean-up and bulk deletion, usage charts, and settings
+  (token-saver toggle, browser-local admin token, storage health).
 - **Local & private** — SQLite storage, binds to `127.0.0.1` by default, and the
   admin API is CSRF-protected with an optional shared admin token.
 
@@ -153,8 +158,10 @@ directory (see [Configuration](#configuration)) and survive updates.
    targets and disabled providers are skipped.
 4. **Models → review prices.** Enter input/output prices per 1M tokens, plus
    optional cache-read and cache-write prices so prompt-caching costs show up in
-   estimates. You can also add, edit, and remove catalog models here. Search,
-   filter by provider, and page through the catalog.
+   estimates. You can also add, edit, remove, and pin catalog models here. Star a
+   model to float it to the top; **Pinned only** filters the table, and the combo
+   editor offers the same pinned models in a cross-provider group. Search, filter
+   by provider, and page through the catalog.
 5. **API keys → Create key.** Copy the token. Optionally restrict the key to
    specific combo names and choose its prompt-cache policy and TTL.
 6. Point an OpenAI-compatible client at `http://127.0.0.1:20128/v1` (or an
@@ -251,9 +258,11 @@ On `429`, `401/403` and `402` it cools the account and falls back. On `5xx`,
 `408/504`, timeouts and connection errors it falls back without cooling. Lower
 priority accounts remain available as fallbacks.
 
-Client errors are returned as-is for `400`, `404` and `422`. Other non-retryable
-4xx responses currently fall back to the next account or target, so prefer
-`400/404/422` semantics when relying on a terminal client error.
+`400`, `404` and `422` stop the fallback chain. FlashRouter returns them with
+the upstream status and message, but re-wraps the body in its own OpenAI or
+Anthropic error envelope. Other non-retryable 4xx responses currently fall back
+to the next account or target, so prefer `400/404/422` semantics when relying on
+a terminal client error.
 
 ## Usage, cache tokens, and cost
 
@@ -325,9 +334,10 @@ FlashRouter is cache-optimized by default for every provider:
 - `auto` uses explicit markers for Anthropic-capable providers (and for providers
   whose `cache_markers` is `anthropic`); everything else gets automatic-cache
   optimization (`prompt_cache_key`, affinity, stable prefix).
-- `force` injects `cache_control` markers even through an OpenAI-compatible
-  provider, using that provider's request shape. Only enable it for upstreams
-  that preserve `cache_control`.
+- `force` injects `cache_control` markers into `chat/completions` payloads even
+  through an OpenAI-compatible provider, using that provider's request shape.
+  `/v1/responses` receives only the routing `prompt_cache_key`, not explicit
+  markers. Only enable `force` for upstreams that preserve `cache_control`.
 - `off` removes markers and disables the routing hint and account affinity.
 - A model set to `off` is a hard off: it wins over key and request overrides, and
   FlashRouter also removes cache-related HTTP headers and any client-supplied
@@ -447,18 +457,31 @@ immediately.
 
 The same page can export the current filtered set as JSONL and CSV separately
 (optionally excluding payload bodies), and **Clean up** archives both formats
-from one snapshot, then deletes requests older than the chosen cutoff. It
+from one snapshot, then deletes requests older than the chosen cutoff that match
+the other active filters (the Requests page date range is ignored here). It
 requires a preview and typing `DELETE` to confirm, and can optionally `VACUUM`
 the database afterwards.
 
+Rows can also be selected with per-row checkboxes, a per-page select-all, and
+cross-page selection. **Delete selected** permanently removes those requests
+and their attempts, payloads, and usage records; pending requests are skipped,
+and this path does not write an archive, so export or Clean up first if you need
+a copy. Selection is scoped to the current filters and resets when the search,
+filters, sort, or page size change.
+
 - The archive is always written before anything is deleted. Files live in
-  `<data_dir>/exports/` and remain downloadable from the dashboard.
+  `<data_dir>/exports/` and can be downloaded from the Clean up result dialog or
+  from `/admin/api/requests/exports/<file>`.
 - Pending requests are never deleted. The API defaults to a dry run; the CLI
   requires `--yes` to delete.
+- In the dashboard, a date-only cutoff means the end of that UTC day, so
+  same-day requests can be archived. The CLI's `--before YYYY-MM-DD` is midnight
+  UTC.
 - JSONL is the full-fidelity format (`request`, `attempts`, and `payloads`
   including raw stream frames); CSV is a flat one-row-per-request summary.
-  The dashboard Clean up dialog writes both formats; the API and CLI default to
-  JSONL unless `format=both` / `--format both` is requested.
+  The dashboard Clean up dialog writes both formats. The purge API and the CLI
+  default to JSONL unless `format=both` / `--format both` is requested; the
+  export endpoint downloads one format per request.
 - New payloads are stored without truncation by default. Set
   `gateway.payload_max_chars` (or `FLASHROUTER_PAYLOAD_MAX_CHARS`) to a positive
   value to cap large prompts/responses again.
