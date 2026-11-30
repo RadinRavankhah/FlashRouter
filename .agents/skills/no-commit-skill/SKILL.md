@@ -1,3 +1,8 @@
+---
+name: no-commit-skill
+description: Prevents automatic git commits; only commits when the user explicitly asks, using conventional commit message format.
+---
+
 # No-Commit Skill
 
 ## Rules
