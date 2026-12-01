@@ -784,6 +784,7 @@ export default function Requests() {
         <DeleteRequestsDialog
           requestIds={Array.from(selected)}
           onClose={() => setDeleteOpen(false)}
+          onChanged={() => setReloadKey((value) => value + 1)}
           onDone={(result) => {
             setDeleteOpen(false);
             setSelected(new Set());

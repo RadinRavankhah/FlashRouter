@@ -17,6 +17,41 @@ import type {
 
 export type RequestFilters = Record<string, string | number>;
 
+const DELETE_CHUNK_SIZE = 500;
+
+class DeleteChunksError extends Error {
+  result: DeleteRequestsResult;
+
+  constructor(result: DeleteRequestsResult, cause: unknown) {
+    super(cause instanceof Error ? cause.message : "Delete failed");
+    this.name = "DeleteChunksError";
+    this.result = result;
+  }
+}
+
+async function deleteInChunks(
+  requestIds: string[],
+  onProgress: (done: number, total: number) => void,
+): Promise<DeleteRequestsResult> {
+  const result: DeleteRequestsResult = { requested: 0, deleted: 0, skipped: [] };
+  for (let start = 0; start < requestIds.length; start += DELETE_CHUNK_SIZE) {
+    const chunk = requestIds.slice(start, start + DELETE_CHUNK_SIZE);
+    try {
+      const part = await api.post<DeleteRequestsResult>(
+        "/admin/api/requests/delete",
+        { request_ids: chunk },
+      );
+      result.requested += part.requested;
+      result.deleted += part.deleted;
+      result.skipped.push(...part.skipped);
+    } catch (error) {
+      throw new DeleteChunksError(result, error);
+    }
+    onProgress(Math.min(start + chunk.length, requestIds.length), requestIds.length);
+  }
+  return result;
+}
+
 function defaultCutoff(): string {
   return new Date(Date.now() - 30 * 24 * 3600_000).toISOString().slice(0, 10);
 }
@@ -149,35 +184,55 @@ export function DeleteRequestsDialog({
   onClose,
   requestIds,
   onDone,
+  onChanged,
 }: {
   onClose: () => void;
   requestIds: string[];
   onDone: (result: DeleteRequestsResult) => void;
+  onChanged?: () => void;
 }) {
   const toast = useToast();
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: requestIds.length });
+  const [error, setError] = useState<string | null>(null);
 
   const run = async () => {
     setLoading(true);
+    setError(null);
+    setProgress({ done: 0, total: requestIds.length });
     try {
-      const result = await api.post<DeleteRequestsResult>(
-        "/admin/api/requests/delete",
-        { request_ids: requestIds },
+      const result = await deleteInChunks(requestIds, (done, total) =>
+        setProgress({ done, total }),
       );
       onDone(result);
-    } catch (error) {
-      toast((error as Error).message || "Delete failed", "error");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Delete failed";
+      if (err instanceof DeleteChunksError && err.result.deleted > 0) {
+        onChanged?.();
+        setError(
+          `Deleted ${formatNumber(err.result.deleted)} request${
+            err.result.deleted === 1 ? "" : "s"
+          } before the error: ${message}`,
+        );
+      } else {
+        setError(message);
+      }
+      toast(message, "error");
       setLoading(false);
     }
+  };
+
+  const close = () => {
+    if (!loading) onClose();
   };
 
   return (
     <Modal
       title="Delete selected requests"
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <Button onClick={onClose} disabled={loading}>
+          <Button onClick={close} disabled={loading}>
             Cancel
           </Button>
           <Button variant="danger" onClick={run} disabled={loading}>
@@ -199,6 +254,14 @@ export function DeleteRequestsDialog({
           In-flight (pending) requests are skipped automatically. Download an export
           or use Clean up first if you need to keep an archive.
         </p>
+        {loading && (
+          <p className="muted" style={{ margin: 0 }}>
+            Deleting {formatNumber(progress.done)} of {formatNumber(progress.total)}…
+          </p>
+        )}
+        {error && (
+          <p style={{ color: "var(--danger)", margin: 0 }}>{error}</p>
+        )}
       </div>
     </Modal>
   );

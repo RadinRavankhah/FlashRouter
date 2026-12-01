@@ -227,8 +227,15 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
   - Requests page multi-select deletion with per-page select-all and cross-page
     selection; selected requests delete with their children while pending rows are
     skipped, and page offsets clamp safely when the last page empties.
+  - Combo targets can be toggled off in the combo editor (or via the admin API)
+    without deleting them; disabled targets are skipped during routing.
+  - Request-journal writes are best-effort: storage failures are logged and shown
+    in Settings and `/admin/api/health` with a failure count and last error, while
+    a valid inference response is still returned.
+  - Large bulk deletions run in 500-request chunks with progress and retain the
+    selection on partial failure so a retry can finish the job.
   - CLI: run/doctor/backup/restore/reset-admin/requests/version/open + bootstrap launchers.
-  - 130 tests passing; ruff clean; `ui` builds.
+  - 138 tests passing; ruff clean; `ui` builds.
 - **Known gaps / next:**
   - Add more tests (cooldown, admin CRUD, RTK edge cases, restore CLI).
   - No chat↔messages translation; `/v1/responses` and `/v1/messages` are
@@ -352,3 +359,14 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
    of `force` cache markers. AGENTS scope now includes Anthropic Messages
    pass-through. ROADMAP lifecycle, module list, archiving notes, and
    storage-failure caveat now match the code.
+- (session 17) Combo target enable toggles. The combo editor gained a per-target
+   switch with an accessibility label, a disabled-row style, and an all-targets-off
+   warning; the saved target `enabled` flags continue to drive routing.
+- (session 18) Storage failure resilience. Request-journal writes are best-effort,
+   storage failures are counted in memory and exposed through `/admin/api/health`
+   and Settings, health survives failing count queries, and failed parent creation
+   skips dependent logging instead of producing orphan rows. 137 tests.
+- (session 19) Chunked bulk request deletion. The delete dialog sends selections
+   in 500-request chunks, shows progress, keeps the dialog and selection on partial
+   failure, and refreshes already-deleted rows. Added a 1,000-id API boundary test.
+   138 tests, ruff clean, ui rebuilt.

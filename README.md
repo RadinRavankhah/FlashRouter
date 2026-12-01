@@ -467,7 +467,8 @@ Rows can also be selected with per-row checkboxes, a per-page select-all, and
 cross-page selection. **Delete selected** permanently removes those requests
 and their attempts, payloads, and usage records; pending requests are skipped,
 and this path does not write an archive, so export or Clean up first if you need
-a copy. Selection is scoped to the current filters and resets when the search,
+a copy. Large selections are deleted in chunks with progress shown in the
+dialog. Selection is scoped to the current filters and resets when the search,
 filters, sort, or page size change.
 
 - The archive is always written before anything is deleted. Files live in

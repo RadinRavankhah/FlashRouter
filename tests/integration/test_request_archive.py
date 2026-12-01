@@ -329,3 +329,46 @@ def test_purge_defaults_to_dry_run(settings: Path):
         assert response.status_code == 200, response.text
         assert response.json()["dry_run"] is True
         assert client.get("/admin/api/requests").json()["total"] == 1
+
+
+def test_bulk_delete_accepts_one_thousand_ids_and_rejects_oversize(settings: Path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_completion())
+
+    client, _ = build_client(settings, handler)
+    with client:
+        _setup(client)
+        request_ids = [f"bulk-{index}" for index in range(1_000)]
+        with sqlite3.connect(settings.database_path) as conn:
+            conn.executemany(
+                "INSERT INTO requests(request_id, created_at, requested_model, stream, "
+                "endpoint, status) VALUES (?,?,?,?,?,?)",
+                [
+                    (
+                        request_id,
+                        "2026-01-01 00:00:00.000000",
+                        "mock-model",
+                        0,
+                        "chat/completions",
+                        "success",
+                    )
+                    for request_id in request_ids
+                ],
+            )
+            conn.commit()
+
+        response = client.post(
+            "/admin/api/requests/delete", json={"request_ids": request_ids}
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["requested"] == 1_000
+        assert result["deleted"] == 1_000
+        assert result["skipped"] == []
+        assert client.get("/admin/api/requests").json()["total"] == 0
+
+        oversize = client.post(
+            "/admin/api/requests/delete",
+            json={"request_ids": [*request_ids, "one-too-many"]},
+        )
+        assert oversize.status_code == 422
