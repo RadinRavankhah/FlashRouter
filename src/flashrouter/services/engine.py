@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import time
+from collections.abc import Awaitable
 from typing import Any
 
 import anyio
@@ -279,19 +280,25 @@ class Engine:
         key_name = key["name"] if key else None
         affinity_key = _affinity_key(body, requested_model)
 
-        await self._repo.create_request(
-            request_id=request_id,
-            requested_model=requested_model,
-            key_id=key_id,
-            key_name=key_name,
-            stream=stream,
-            endpoint=endpoint,
-        )
-        await self._repo.add_payload(
-            request_id=request_id,
-            kind="incoming",
-            body=_dump(body, self._payload_limit),
-        )
+        tracking = True
+        try:
+            await self._repo.create_request(
+                request_id=request_id,
+                requested_model=requested_model,
+                key_id=key_id,
+                key_name=key_name,
+                stream=stream,
+                endpoint=endpoint,
+            )
+        except Exception as exc:
+            tracking = False
+            self._repo.note_storage_failure("create_request", exc)
+        if tracking:
+            await self._repo.add_payload(
+                request_id=request_id,
+                kind="incoming",
+                body=_dump(body, self._payload_limit),
+            )
 
         if key and key.get("allowed_combos"):
             allowed = key["allowed_combos"]
@@ -299,13 +306,17 @@ class Engine:
                 exc = forbidden(
                     f"This API key is not allowed to use model '{requested_model}'"
                 )
-                await self._finalize_error(request_id, exc, started, attempts=0)
+                await self._finalize_error(
+                    request_id, exc, started, attempts=0, tracking=tracking
+                )
                 raise exc
 
         try:
             candidates = await self._router.resolve(requested_model)
         except GatewayError as exc:
-            await self._finalize_error(request_id, exc, started, attempts=0)
+            await self._finalize_error(
+                request_id, exc, started, attempts=0, tracking=tracking
+            )
             raise
 
         attempts = 0
@@ -341,15 +352,20 @@ class Engine:
 
                 for account in accounts:
                     attempts += 1
-                    current_attempt_id = await self._repo.add_attempt(
-                        request_id=request_id,
-                        attempt_n=attempts,
-                        provider_id=candidate.provider_id,
-                        provider_name=candidate.provider_name,
-                        account_id=account["id"],
-                        account_name=account["name"],
-                        model=candidate.model,
-                    )
+                    current_attempt_id = None
+                    if tracking:
+                        current_attempt_id = await self._safe_storage(
+                            "add_attempt",
+                            self._repo.add_attempt(
+                                request_id=request_id,
+                                attempt_n=attempts,
+                                provider_id=candidate.provider_id,
+                                provider_name=candidate.provider_name,
+                                account_id=account["id"],
+                                account_name=account["name"],
+                                model=candidate.model,
+                            ),
+                        )
                     try:
                         outcome = await self._attempt(
                             candidate=candidate,
@@ -369,21 +385,28 @@ class Engine:
                             record_usage=record_usage,
                             cache_decision=cache_decision,
                             affinity_key=affinity_key,
+                            tracking=tracking,
                         )
                     except GatewayError as exc:
                         last_error = exc
-                        await self._repo.finish_attempt(
-                            current_attempt_id,
-                            {
-                                "status": "error",
-                                "error_type": exc.type,
-                                "error_message": exc.message,
-                                "http_status": exc.status_code,
-                            },
-                        )
+                        if current_attempt_id is not None:
+                            await self._safe_storage(
+                                "finish_attempt",
+                                self._repo.finish_attempt(
+                                    current_attempt_id,
+                                    {
+                                        "status": "error",
+                                        "error_type": exc.type,
+                                        "error_message": exc.message,
+                                        "http_status": exc.status_code,
+                                    },
+                                ),
+                            )
                         current_attempt_id = None
                         if exc.status_code in (400, 404, 422):
-                            await self._finalize_error(request_id, exc, started, attempts)
+                            await self._finalize_error(
+                                request_id, exc, started, attempts, tracking=tracking
+                            )
                             raise
                         continue
                     except httpx.HTTPError as exc:
@@ -392,15 +415,21 @@ class Engine:
                         timed_out = isinstance(exc, httpx.TimeoutException)
                         status = 504 if timed_out else 502
                         message = f"{type(exc).__name__}: {exc}"[:1000]
-                        await self._repo.finish_attempt(
-                            current_attempt_id,
-                            {
-                                "status": "error",
-                                "error_type": "timeout" if timed_out else "connection_error",
-                                "error_message": message,
-                                "http_status": status,
-                            },
-                        )
+                        if current_attempt_id is not None:
+                            await self._safe_storage(
+                                "finish_attempt",
+                                self._repo.finish_attempt(
+                                    current_attempt_id,
+                                    {
+                                        "status": "error",
+                                        "error_type": (
+                                            "timeout" if timed_out else "connection_error"
+                                        ),
+                                        "error_message": message,
+                                        "http_status": status,
+                                    },
+                                ),
+                            )
                         current_attempt_id = None
                         last_error = upstream_error(status, message)
                         continue
@@ -409,7 +438,11 @@ class Engine:
                         return outcome
         except asyncio.CancelledError:
             await self._finalize_interrupted(
-                request_id, current_attempt_id, started, attempts
+                request_id,
+                current_attempt_id,
+                started,
+                attempts,
+                tracking=tracking,
             )
             raise
         except GatewayError:
@@ -421,11 +454,14 @@ class Engine:
                 upstream_error(500, f"Internal gateway error: {exc}"),
                 started,
                 attempts,
+                tracking=tracking,
             )
             raise
 
         exc = last_error or no_available_upstream(requested_model)
-        await self._finalize_error(request_id, exc, started, attempts)
+        await self._finalize_error(
+            request_id, exc, started, attempts, tracking=tracking
+        )
         raise exc
 
     # ----------------------------------------------------------------- attempts
@@ -439,7 +475,7 @@ class Engine:
         stream: bool,
         request_id: str,
         attempt_n: int,
-        attempt_id: int,
+        attempt_id: int | None,
         started: float,
         key_id: int | None,
         token_saver: bool | None,
@@ -448,6 +484,7 @@ class Engine:
         query: str,
         record_usage: bool,
         cache_decision: CacheDecision,
+        tracking: bool,
         affinity_key: str | None = None,
     ) -> Response | None:
         outbound = dict(body)
@@ -477,12 +514,13 @@ class Engine:
             outbound.pop("prompt_cache_key", None)
             cache_key_added = False
 
-        await self._repo.add_payload(
-            request_id=request_id,
-            attempt_n=attempt_n,
-            kind="outgoing",
-            body=_dump(outbound, self._payload_limit),
-        )
+        if tracking:
+            await self._repo.add_payload(
+                request_id=request_id,
+                attempt_n=attempt_n,
+                kind="outgoing",
+                body=_dump(outbound, self._payload_limit),
+            )
 
         url = join_url(candidate.base_url, endpoint, query)
         headers = build_upstream_headers(
@@ -521,16 +559,19 @@ class Engine:
                 return response, text
             self._cache_key_unsupported.add(candidate.provider_id)
             payload.pop("prompt_cache_key", None)
-            await self._repo.add_payload(
-                request_id=request_id,
-                attempt_n=attempt_n,
-                kind="outgoing",
-                body=_dump(payload, self._payload_limit),
-            )
+            if tracking:
+                await self._repo.add_payload(
+                    request_id=request_id,
+                    attempt_n=attempt_n,
+                    kind="outgoing",
+                    body=_dump(payload, self._payload_limit),
+                )
             return await self._client.send(build_request(payload), stream=stream), None
 
-        price_in, price_out, price_cache_in, price_cache_write = (
-            await self._repo.get_model_price(candidate.provider_id, candidate.model)
+        price_in, price_out, price_cache_in, price_cache_write = await self._safe_storage(
+            "get_model_price",
+            self._repo.get_model_price(candidate.provider_id, candidate.model),
+            default=(0.0, 0.0, None, None),
         )
         cache_pin = cache_decision.active
 
@@ -553,6 +594,7 @@ class Engine:
                 attempt_id,
                 attempt_n,
                 dialect,
+                tracking=tracking,
             )
             return None
         if cache_pin and affinity_key:
@@ -578,6 +620,7 @@ class Engine:
                 price_cache_in=price_cache_in,
                 price_cache_write=price_cache_write,
                 record_usage=record_usage,
+                tracking=tracking,
             )
 
         content = response.content
@@ -595,49 +638,60 @@ class Engine:
             usage=usage,
         )
         duration_ms = int((time.perf_counter() - started) * 1000)
-        await self._repo.add_payload(
-            request_id=request_id,
-            attempt_n=attempt_n,
-            kind="response",
-            body=_clip(raw_text, self._payload_limit),
-        )
-        await self._repo.finish_attempt(
-            attempt_id,
-            {
-                "status": "success",
-                "http_status": response.status_code,
-                "input_tokens": usage.input_tokens,
-                "output_tokens": usage.output_tokens,
-                "cache_read_tokens": usage.cache_read_tokens,
-                "cache_write_tokens": usage.cache_write_tokens,
-                "cost": cost,
-            },
-        )
-        if record_usage:
-            await self._record_usage(
+        if tracking:
+            await self._repo.add_payload(
                 request_id=request_id,
-                candidate=candidate,
-                account=account,
-                key_id=key_id,
-                usage=usage,
-                cost=cost,
+                attempt_n=attempt_n,
+                kind="response",
+                body=_clip(raw_text, self._payload_limit),
             )
-        await self._repo.finish_request(
-            request_id,
-            {
-                "resolved_provider": candidate.provider_name,
-                "resolved_model": candidate.model,
-                "status": "success",
-                "http_status": response.status_code,
-                "duration_ms": duration_ms,
-                "input_tokens": usage.input_tokens,
-                "output_tokens": usage.output_tokens,
-                "cache_read_tokens": usage.cache_read_tokens,
-                "cache_write_tokens": usage.cache_write_tokens,
-                "cost": cost,
-                "attempts": attempt_n,
-            },
-        )
+            if attempt_id is not None:
+                await self._safe_storage(
+                    "finish_attempt",
+                    self._repo.finish_attempt(
+                        attempt_id,
+                        {
+                            "status": "success",
+                            "http_status": response.status_code,
+                            "input_tokens": usage.input_tokens,
+                            "output_tokens": usage.output_tokens,
+                            "cache_read_tokens": usage.cache_read_tokens,
+                            "cache_write_tokens": usage.cache_write_tokens,
+                            "cost": cost,
+                        },
+                    ),
+                )
+            if record_usage:
+                await self._safe_storage(
+                    "record_usage",
+                    self._record_usage(
+                        request_id=request_id,
+                        candidate=candidate,
+                        account=account,
+                        key_id=key_id,
+                        usage=usage,
+                        cost=cost,
+                    ),
+                )
+            await self._safe_storage(
+                "finish_request",
+                self._repo.finish_request(
+                    request_id,
+                    {
+                        "resolved_provider": candidate.provider_name,
+                        "resolved_model": candidate.model,
+                        "status": "success",
+                        "http_status": response.status_code,
+                        "duration_ms": duration_ms,
+                        "input_tokens": usage.input_tokens,
+                        "output_tokens": usage.output_tokens,
+                        "cache_read_tokens": usage.cache_read_tokens,
+                        "cache_write_tokens": usage.cache_write_tokens,
+                        "cost": cost,
+                        "attempts": attempt_n,
+                    },
+                ),
+            )
         self._logger.info(
             "request_ok id=%s provider=%s model=%s tokens=%s/%s cache_read=%s ms=%s",
             request_id,
@@ -662,32 +716,41 @@ class Engine:
         candidate: Candidate,
         account: dict[str, Any],
         request_id: str,
-        attempt_id: int,
+        attempt_id: int | None,
         attempt_n: int,
         dialect: str | None = None,
+        tracking: bool = True,
     ) -> None:
         retryable, cooldown, error_type = _classify(status)
         message = _upstream_message(text, dialect, status)
-        await self._repo.add_payload(
-            request_id=request_id,
-            attempt_n=attempt_n,
-            kind="response",
-            body=_clip(text, self._payload_limit),
-        )
-        if cooldown:
-            await self._repo.cooldown_account(
-                account["id"], int(account.get("cooldown_seconds", 60)), message
+        if tracking:
+            await self._repo.add_payload(
+                request_id=request_id,
+                attempt_n=attempt_n,
+                kind="response",
+                body=_clip(text, self._payload_limit),
             )
-        await self._repo.finish_attempt(
-            attempt_id,
-            {
-                "status": "error",
-                "http_status": status,
-                "error_type": error_type,
-                "error_message": message,
-                "retry_reason": "retryable" if retryable else "fatal",
-            },
-        )
+        if cooldown:
+            await self._safe_storage(
+                "cooldown_account",
+                self._repo.cooldown_account(
+                    account["id"], int(account.get("cooldown_seconds", 60)), message
+                ),
+            )
+        if attempt_id is not None:
+            await self._safe_storage(
+                "finish_attempt",
+                self._repo.finish_attempt(
+                    attempt_id,
+                    {
+                        "status": "error",
+                        "http_status": status,
+                        "error_type": error_type,
+                        "error_message": message,
+                        "retry_reason": "retryable" if retryable else "fatal",
+                    },
+                ),
+            )
         if not retryable:
             raise upstream_error(status, message)
 
@@ -699,7 +762,7 @@ class Engine:
         candidate: Candidate,
         account: dict[str, Any],
         request_id: str,
-        attempt_id: int,
+        attempt_id: int | None,
         attempt_n: int,
         started: float,
         key_id: int | None,
@@ -708,6 +771,7 @@ class Engine:
         price_cache_in: float | None,
         price_cache_write: float | None = None,
         record_usage: bool = True,
+        tracking: bool = True,
     ) -> StreamingResponse:
         async def iterator():
             accumulator = _SseAccumulator()
@@ -753,6 +817,7 @@ class Engine:
                         price_cache_in=price_cache_in,
                         price_cache_write=price_cache_write,
                         record_usage=record_usage,
+                        tracking=tracking,
                         accumulator=accumulator,
                         status=status,
                         error_type=error_type,
@@ -776,7 +841,7 @@ class Engine:
         candidate: Candidate,
         account: dict[str, Any],
         request_id: str,
-        attempt_id: int,
+        attempt_id: int | None,
         attempt_n: int,
         started: float,
         first_byte_at: float | None,
@@ -786,6 +851,7 @@ class Engine:
         price_cache_in: float | None,
         price_cache_write: float | None,
         record_usage: bool,
+        tracking: bool,
         accumulator: _SseAccumulator,
         status: str,
         error_type: str | None,
@@ -807,90 +873,96 @@ class Engine:
         duration_ms = int((time.perf_counter() - started) * 1000)
         ttft_ms = int((first_byte_at - started) * 1000) if first_byte_at else None
         await response.aclose()
-        try:
-            await self._repo.add_payload(
-                request_id=request_id,
-                attempt_n=attempt_n,
-                kind="response",
-                body=_dump(
-                    {
-                        "streamed": True,
-                        "text": accumulator.text,
-                        "finish_reason": accumulator.finish_reason,
-                        "usage": {
-                            "input_tokens": usage.input_tokens,
-                            "output_tokens": usage.output_tokens,
-                            "cache_read_tokens": usage.cache_read_tokens,
-                            "cache_write_tokens": usage.cache_write_tokens,
+        if tracking:
+            await self._safe_storage(
+                "stream_payload",
+                self._repo.add_payload(
+                    request_id=request_id,
+                    attempt_n=attempt_n,
+                    kind="response",
+                    body=_dump(
+                        {
+                            "streamed": True,
+                            "text": accumulator.text,
+                            "finish_reason": accumulator.finish_reason,
+                            "usage": {
+                                "input_tokens": usage.input_tokens,
+                                "output_tokens": usage.output_tokens,
+                                "cache_read_tokens": usage.cache_read_tokens,
+                                "cache_write_tokens": usage.cache_write_tokens,
+                            },
                         },
+                        self._payload_limit,
+                    ),
+                ),
+            )
+            await self._safe_storage(
+                "stream_payload_raw",
+                self._repo.add_payload(
+                    request_id=request_id,
+                    attempt_n=attempt_n,
+                    kind="response_raw",
+                    body=_clip(
+                        accumulator.raw.decode("utf-8", errors="replace"),
+                        self._payload_limit,
+                    ),
+                ),
+            )
+        if tracking and attempt_id is not None:
+            await self._safe_storage(
+                "stream_attempt",
+                self._repo.finish_attempt(
+                    attempt_id,
+                    {
+                        "status": status,
+                        "http_status": response.status_code,
+                        "error_type": error_type,
+                        "error_message": error_message,
+                        "input_tokens": usage.input_tokens,
+                        "output_tokens": usage.output_tokens,
+                        "cache_read_tokens": usage.cache_read_tokens,
+                        "cache_write_tokens": usage.cache_write_tokens,
+                        "cost": cost,
                     },
-                    self._payload_limit,
                 ),
             )
-            await self._repo.add_payload(
-                request_id=request_id,
-                attempt_n=attempt_n,
-                kind="response_raw",
-                body=_clip(
-                    accumulator.raw.decode("utf-8", errors="replace"),
-                    self._payload_limit,
-                ),
-            )
-        except Exception:
-            self._logger.exception("stream_payload_failed id=%s", request_id)
-        try:
-            await self._repo.finish_attempt(
-                attempt_id,
-                {
-                    "status": status,
-                    "http_status": response.status_code,
-                    "error_type": error_type,
-                    "error_message": error_message,
-                    "input_tokens": usage.input_tokens,
-                    "output_tokens": usage.output_tokens,
-                    "cache_read_tokens": usage.cache_read_tokens,
-                    "cache_write_tokens": usage.cache_write_tokens,
-                    "cost": cost,
-                },
-            )
-        except Exception:
-            self._logger.exception("stream_attempt_failed id=%s", request_id)
-        if record_usage and (
+        if tracking and record_usage and (
             status == "success" or (status == "interrupted" and usage.total_tokens)
         ):
-            try:
-                await self._record_usage(
+            await self._safe_storage(
+                "stream_usage",
+                self._record_usage(
                     request_id=request_id,
                     candidate=candidate,
                     account=account,
                     key_id=key_id,
                     usage=usage,
                     cost=cost,
-                )
-            except Exception:
-                self._logger.exception("stream_usage_failed id=%s", request_id)
-        try:
-            await self._repo.finish_request(
-                request_id,
-                {
-                    "resolved_provider": candidate.provider_name,
-                    "resolved_model": candidate.model,
-                    "status": status,
-                    "http_status": response.status_code,
-                    "error_type": error_type,
-                    "error_message": error_message,
-                    "duration_ms": duration_ms,
-                    "ttft_ms": ttft_ms,
-                    "input_tokens": usage.input_tokens,
-                    "output_tokens": usage.output_tokens,
-                    "cache_read_tokens": usage.cache_read_tokens,
-                    "cache_write_tokens": usage.cache_write_tokens,
-                    "cost": cost,
-                    "attempts": attempt_n,
-                },
+                ),
             )
-        except Exception:
-            self._logger.exception("stream_request_failed id=%s", request_id)
+        if tracking:
+            await self._safe_storage(
+                "stream_request",
+                self._repo.finish_request(
+                    request_id,
+                    {
+                        "resolved_provider": candidate.provider_name,
+                        "resolved_model": candidate.model,
+                        "status": status,
+                        "http_status": response.status_code,
+                        "error_type": error_type,
+                        "error_message": error_message,
+                        "duration_ms": duration_ms,
+                        "ttft_ms": ttft_ms,
+                        "input_tokens": usage.input_tokens,
+                        "output_tokens": usage.output_tokens,
+                        "cache_read_tokens": usage.cache_read_tokens,
+                        "cache_write_tokens": usage.cache_write_tokens,
+                        "cost": cost,
+                        "attempts": attempt_n,
+                    },
+                ),
+            )
         self._logger.info(
             "request_stream id=%s provider=%s model=%s status=%s "
             "tokens=%s/%s cache_read=%s ms=%s",
@@ -905,6 +977,19 @@ class Engine:
         )
 
     # ----------------------------------------------------------------- helpers
+    async def _safe_storage(
+        self,
+        operation: str,
+        call: Awaitable[Any],
+        default: Any = None,
+    ) -> Any:
+        """Run a non-critical storage write without breaking inference."""
+        try:
+            return await call
+        except Exception as exc:
+            self._repo.note_storage_failure(operation, exc)
+            return default
+
     def _pin_account(
         self,
         accounts: list[dict[str, Any]],
@@ -950,7 +1035,11 @@ class Engine:
                 self._affinity.pop(key, None)
 
     async def _token_saver_enabled(self) -> bool:
-        stored = await self._repo.get_setting("token_saver")
+        try:
+            stored = await self._repo.get_setting("token_saver")
+        except Exception as exc:
+            self._repo.note_storage_failure("get_setting", exc)
+            return self._settings.token_saver
         if stored is None:
             return self._settings.token_saver
         return stored == "true"
@@ -987,38 +1076,39 @@ class Engine:
         attempt_id: int | None,
         started: float,
         attempts: int,
+        *,
+        tracking: bool = True,
     ) -> None:
         """Record a request cancelled before its response started streaming."""
         duration_ms = int((time.perf_counter() - started) * 1000)
         message = "Client disconnected before the request completed"
-        with anyio.CancelScope(shield=True):
-            if attempt_id is not None:
-                try:
-                    await self._repo.finish_attempt(
-                        attempt_id,
+        if tracking:
+            with anyio.CancelScope(shield=True):
+                if attempt_id is not None:
+                    await self._safe_storage(
+                        "interrupted_attempt",
+                        self._repo.finish_attempt(
+                            attempt_id,
+                            {
+                                "status": "interrupted",
+                                "error_type": "client_disconnect",
+                                "error_message": message,
+                            },
+                        ),
+                    )
+                await self._safe_storage(
+                    "interrupted_request",
+                    self._repo.finish_request(
+                        request_id,
                         {
                             "status": "interrupted",
                             "error_type": "client_disconnect",
                             "error_message": message,
+                            "duration_ms": duration_ms,
+                            "attempts": attempts,
                         },
-                    )
-                except Exception:
-                    self._logger.exception(
-                        "interrupted_attempt_failed id=%s", request_id
-                    )
-            try:
-                await self._repo.finish_request(
-                    request_id,
-                    {
-                        "status": "interrupted",
-                        "error_type": "client_disconnect",
-                        "error_message": message,
-                        "duration_ms": duration_ms,
-                        "attempts": attempts,
-                    },
+                    ),
                 )
-            except Exception:
-                self._logger.exception("interrupted_request_failed id=%s", request_id)
         self._logger.warning("request_interrupted id=%s", request_id)
 
     async def _finalize_error(
@@ -1027,19 +1117,25 @@ class Engine:
         exc: GatewayError,
         started: float,
         attempts: int,
+        *,
+        tracking: bool = True,
     ) -> None:
         duration_ms = int((time.perf_counter() - started) * 1000)
-        await self._repo.finish_request(
-            request_id,
-            {
-                "status": "error",
-                "http_status": exc.status_code,
-                "error_type": exc.type,
-                "error_message": exc.message,
-                "duration_ms": duration_ms,
-                "attempts": attempts,
-            },
-        )
+        if tracking:
+            await self._safe_storage(
+                "finish_error_request",
+                self._repo.finish_request(
+                    request_id,
+                    {
+                        "status": "error",
+                        "http_status": exc.status_code,
+                        "error_type": exc.type,
+                        "error_message": exc.message,
+                        "duration_ms": duration_ms,
+                        "attempts": attempts,
+                    },
+                ),
+            )
         self._logger.warning(
             "request_error id=%s status=%s error=%s", request_id, exc.status_code, exc.message
         )

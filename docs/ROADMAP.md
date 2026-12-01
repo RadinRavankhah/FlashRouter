@@ -76,9 +76,10 @@ Open `http://127.0.0.1:20128` → add a provider → create a combo → use `/v1
    - There is no same-target retry/backoff loop and `Retry-After` is not honored;
      transient failures move on immediately.
    - After bytes streamed: abort/close only — never splice another model's output.
-5. Persist request (before dispatch), attempts, payloads, usage/cost. Stream
-   finalization is best-effort and logged; pre-dispatch or non-streamed storage
-   failures can still fail the request, and health does not report them yet.
+5. Persist request (before dispatch), attempts, payloads, usage/cost. Request-journal
+   writes are best-effort: failures are logged, counted in `/admin/api/health`, and
+   never replace a valid inference response. If the request row cannot be created,
+   further per-request logging is skipped.
 
 ## Modules (target layout)
 

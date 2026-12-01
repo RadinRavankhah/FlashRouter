@@ -82,10 +82,36 @@ def _key(row: Any) -> dict[str, Any]:
 class Repository:
     def __init__(self, database: Database) -> None:
         self._db = database
+        self._storage_failures = 0
+        self._last_storage_operation: str | None = None
+        self._last_storage_error: str | None = None
+        self._last_storage_error_at: str | None = None
 
     @property
     def _conn(self):  # convenience
         return self._db.conn
+
+    def note_storage_failure(self, operation: str, exc: BaseException) -> None:
+        """Record a best-effort storage failure for the dashboard health view."""
+        self._storage_failures += 1
+        self._last_storage_operation = operation
+        self._last_storage_error = str(exc)[:500]
+        self._last_storage_error_at = now_iso()
+        logger.warning(
+            "storage_failure operation=%s error=%s",
+            operation,
+            self._last_storage_error,
+            exc_info=exc,
+        )
+
+    def storage_status(self) -> dict[str, Any]:
+        return {
+            "status": "degraded" if self._storage_failures else "ok",
+            "failures": self._storage_failures,
+            "last_operation": self._last_storage_operation,
+            "last_error": self._last_storage_error,
+            "last_error_at": self._last_storage_error_at,
+        }
 
     # ------------------------------------------------------------------ helpers
     async def _fetchall(self, sql: str, params: tuple = ()) -> list[Any]:
@@ -811,16 +837,10 @@ class Repository:
                 "VALUES (?,?,?,?,?)",
                 (request_id, attempt_n, kind, body, now_iso()),
             )
-        except Exception:
+        except Exception as exc:
             # Best-effort payload logging must not break a request, but a
             # failure should be visible instead of silently losing data.
-            logger.warning(
-                "payload_write_failed id=%s kind=%s attempt=%s",
-                request_id,
-                kind,
-                attempt_n,
-                exc_info=True,
-            )
+            self.note_storage_failure("payload", exc)
 
     async def list_requests(
         self,

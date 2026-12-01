@@ -514,9 +514,11 @@ token = ""   # optional X-Admin-Token for /admin/api
 The dashboard **Settings** token-saver toggle is stored in SQLite and overrides
 the `token_saver` default above. The same page stores the admin token in the
 browser only; if `[admin] token` / `FLASHROUTER_ADMIN_TOKEN` is set, enter it
-there to use the dashboard. `/admin/api/health` is exempt from the token check.
-Admin writes are also CSRF-protected by comparing the `Origin`/`Referer` header
-against the request host.
+there to use the dashboard. **Settings → Storage & health** also shows the
+storage write status, failure count, and last storage failure, which mirrors the
+`storage` block on `/admin/api/health`. `/admin/api/health` is exempt from the
+token check. Admin writes are also CSRF-protected by comparing the
+`Origin`/`Referer` header against the request host.
 
 Data lives in the platform data directory:
 

@@ -299,22 +299,34 @@ async def health(request: Request) -> dict[str, Any]:
     repo = _repo(request)
     settings = request.app.state.settings
     db_path = settings.database_path
-    db_size = db_path.stat().st_size if db_path.exists() else 0
+    try:
+        db_size = db_path.stat().st_size if db_path.exists() else 0
+    except OSError:
+        db_size = 0
     try:
         free = shutil.disk_usage(settings.data_dir).free
     except OSError:
         free = 0
+    counts = {"providers": 0, "accounts": 0, "combos": 0, "keys": 0}
+    counts_error: str | None = None
+    try:
+        counts = {
+            "providers": len(await repo.list_providers()),
+            "accounts": len(await repo.list_accounts()),
+            "combos": len(await repo.list_combos()),
+            "keys": await repo.count_keys(),
+        }
+    except Exception as exc:
+        repo.note_storage_failure("health_counts", exc)
+        counts_error = str(exc)[:500]
     return {
         "version": __version__,
         "database": str(db_path),
         "database_bytes": db_size,
         "free_bytes": free,
-        "counts": {
-            "providers": len(await repo.list_providers()),
-            "accounts": len(await repo.list_accounts()),
-            "combos": len(await repo.list_combos()),
-            "keys": await repo.count_keys(),
-        },
+        "counts": counts,
+        "counts_error": counts_error,
+        "storage": repo.storage_status(),
     }
 
 

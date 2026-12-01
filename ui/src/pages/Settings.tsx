@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, getAdminToken, setAdminToken } from "../api";
 import {
+  Badge,
   Button,
   Card,
   Field,
@@ -105,6 +106,30 @@ export default function Settings() {
             <dd>{formatBytes(health.database_bytes)}</dd>
             <dt>Free disk</dt>
             <dd>{formatBytes(health.free_bytes)}</dd>
+            <dt>Write status</dt>
+            <dd>
+              <Badge tone={health.storage.status === "ok" ? "success" : "danger"}>
+                {health.storage.status}
+              </Badge>
+              {health.storage.failures > 0 && (
+                <span className="muted">
+                  {" "}· {formatNumber(health.storage.failures)} failure
+                  {health.storage.failures === 1 ? "" : "s"}
+                </span>
+              )}
+            </dd>
+            {health.storage.last_error && (
+              <>
+                <dt>Last storage failure</dt>
+                <dd>
+                  {health.storage.last_operation ?? "unknown"} ·{" "}
+                  {health.storage.last_error_at ?? "unknown"}
+                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                    {health.storage.last_error}
+                  </div>
+                </dd>
+              </>
+            )}
             <dt>Providers</dt>
             <dd>{formatNumber(health.counts.providers)}</dd>
             <dt>Accounts</dt>
@@ -114,6 +139,11 @@ export default function Settings() {
             <dt>API keys</dt>
             <dd>{formatNumber(health.counts.keys)}</dd>
           </dl>
+          {health.counts_error && (
+            <p className="muted" style={{ marginBottom: 0 }}>
+              Counts unavailable: {health.counts_error}
+            </p>
+          )}
         </Card>
       )}
 

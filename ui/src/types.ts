@@ -231,4 +231,12 @@ export interface Health {
   database_bytes: number;
   free_bytes: number;
   counts: { providers: number; accounts: number; combos: number; keys: number };
+  counts_error: string | null;
+  storage: {
+    status: "ok" | "degraded";
+    failures: number;
+    last_operation: string | null;
+    last_error: string | null;
+    last_error_at: string | null;
+  };
 }
