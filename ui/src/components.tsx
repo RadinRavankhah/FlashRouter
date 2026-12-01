@@ -189,14 +189,23 @@ export function Toggle({
   checked,
   onChange,
   label,
+  ariaLabel,
+  title,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label?: string;
+  ariaLabel?: string;
+  title?: string;
 }) {
   return (
-    <label className="toggle">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label className="toggle" title={title}>
+      <input
+        type="checkbox"
+        checked={checked}
+        aria-label={ariaLabel}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span className="toggle-track" aria-hidden="true" />
       {label && <span className="toggle-label">{label}</span>}
     </label>

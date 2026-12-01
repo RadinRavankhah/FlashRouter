@@ -140,7 +140,10 @@ function ComboModal({
         <div className="stack">
           {targets.map((target, index) => {
             return (
-              <div className="combo-target" key={index}>
+              <div
+                className={`combo-target ${target.enabled ? "" : "combo-target-off"}`}
+                key={index}
+              >
                 <span className="order-index">{index + 1}</span>
                 <select
                   value={target.provider_id}
@@ -164,6 +167,13 @@ function ComboModal({
                   onTogglePin={onTogglePin}
                 />
                 <div className="row">
+                  {!target.enabled && <Badge tone="muted">off</Badge>}
+                  <Toggle
+                    checked={target.enabled}
+                    onChange={(value) => update(index, { enabled: value })}
+                    ariaLabel={`Enable target ${index + 1}`}
+                    title={target.enabled ? "Target is enabled" : "Target is disabled"}
+                  />
                   <button className="icon-btn" onClick={() => move(index, -1)} title="Move up">
                     <ArrowUp size={14} />
                   </button>
@@ -181,6 +191,12 @@ function ComboModal({
               </div>
             );
           })}
+          {targets.length > 0 && targets.every((target) => !target.enabled) && (
+            <p className="muted" style={{ marginTop: 4 }}>
+              Every target is disabled, so requests for this combo will return{" "}
+              <code>404 model_not_found</code>.
+            </p>
+          )}
         </div>
       )}
     </Modal>

@@ -41,7 +41,8 @@ providers with **combos**, **multi-account rotation**, **auto-fallback** and a
   per-key prompt-cache policy and TTL.
 - **Combos** — ordered fallback chains selected by the model name clients send.
   Whole combos and providers can be disabled without deleting them; individual
-  targets also carry an `enabled` flag in the admin API and are skipped when off.
+  targets can be toggled off in the combo editor or via the admin API, and are
+  skipped when off.
 - **Auto-fallback** — on `429`, `401/403`, `402`, `5xx`, timeouts and connection
   failures it moves to the next eligible account or combo target. `429`,
   `401/403` and `402` also cool the account; `5xx`, timeouts and connection

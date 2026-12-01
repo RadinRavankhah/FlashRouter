@@ -761,6 +761,11 @@ tbody tr.clickable:hover {
   background: var(--panel-2);
 }
 
+.combo-target-off {
+  opacity: 0.62;
+  border-style: dashed;
+}
+
 .order-index {
   display: grid;
   place-items: center;
