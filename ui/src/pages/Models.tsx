@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Coins, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { api, ApiError } from "../api";
 import {
   Button,
@@ -9,7 +18,9 @@ import {
   Modal,
   PageHeader,
   Spinner,
+  Toggle,
   formatNumber,
+  formatRelative,
   useToast,
 } from "../components";
 import type { ModelEntry, Provider } from "../types";
@@ -43,6 +54,64 @@ function price(value: number | null): string {
   return `$${value.toFixed(value === 0 ? 0 : 4)}`;
 }
 
+type PriceField = "price_in" | "price_out" | "price_cache_in" | "price_cache_write";
+
+interface PriceChange {
+  provider_id: number;
+  provider: string;
+  model_id: number;
+  model: string;
+  field: PriceField;
+  old: number | null;
+  new: number;
+}
+
+interface ProviderRefresh {
+  provider_id: number;
+  provider: string;
+  fetched: number;
+  priced: number;
+  matched: number;
+  changed: number;
+  manual_skipped: number;
+  unchanged: number;
+  not_in_upstream: number;
+  error: string | null;
+}
+
+interface PriceRefreshResult {
+  apply: boolean;
+  applied: number;
+  providers: ProviderRefresh[];
+  changes: PriceChange[];
+}
+
+const PRICE_FIELD_LABELS: Record<PriceField, string> = {
+  price_in: "Input",
+  price_out: "Output",
+  price_cache_in: "Cache read",
+  price_cache_write: "Cache write",
+};
+
+function formatPriceValue(value: number | null): string {
+  if (value === null) return "default";
+  return `$${value.toFixed(value === 0 ? 0 : 4)}`;
+}
+
+function providerRefreshSummary(item: ProviderRefresh): string {
+  if (item.error) return `${item.provider}: ${item.error}`;
+  if (item.fetched === 0) return `${item.provider}: no models returned`;
+  if (item.priced === 0) return `${item.provider}: no prices in /models`;
+  const parts: string[] = [];
+  if (item.changed > 0) {
+    parts.push(`${item.changed} model${item.changed === 1 ? "" : "s"} to update`);
+  }
+  if (item.unchanged > 0) parts.push(`${item.unchanged} unchanged`);
+  if (item.manual_skipped > 0) parts.push(`${item.manual_skipped} manual kept`);
+  if (item.not_in_upstream > 0) parts.push(`${item.not_in_upstream} not in upstream`);
+  return `${item.provider}: ${parts.join(" · ") || "nothing to change"}`;
+}
+
 function numberOrZero(value: string): number {
   const parsed = Number.parseFloat(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -68,6 +137,13 @@ export default function Models() {
   const [providerFilter, setProviderFilter] = useState("");
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [offset, setOffset] = useState(0);
+  const [refreshOpen, setRefreshOpen] = useState(false);
+  const [refreshPreview, setRefreshPreview] = useState<PriceRefreshResult | null>(null);
+  const [refreshLoading, setRefreshLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [includeManual, setIncludeManual] = useState(false);
+  const [manualAvailable, setManualAvailable] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -112,6 +188,16 @@ export default function Models() {
   }, [models, pinnedOnly, providerFilter, query]);
 
   const pinnedCount = useMemo(() => models.filter((model) => model.pinned).length, [models]);
+
+  const lastPriceUpdate = useMemo(() => {
+    let latest: string | null = null;
+    for (const model of models) {
+      if (model.price_updated_at && (!latest || model.price_updated_at > latest)) {
+        latest = model.price_updated_at;
+      }
+    }
+    return latest;
+  }, [models]);
 
   useEffect(() => {
     setOffset(0);
@@ -241,9 +327,82 @@ export default function Models() {
     }
   };
 
+  const refreshScope = providerFilter ? [Number(providerFilter)] : undefined;
+
+  const loadRefreshPreview = async (withManual: boolean) => {
+    setRefreshLoading(true);
+    setRefreshError(null);
+    try {
+      const result = await api.post<PriceRefreshResult>("/admin/api/prices/refresh", {
+        ...(refreshScope ? { provider_ids: refreshScope } : {}),
+        include_manual: withManual,
+      });
+      setRefreshPreview(result);
+      if (!withManual) {
+        setManualAvailable(
+          result.providers.reduce((sum, provider) => sum + provider.manual_skipped, 0),
+        );
+      }
+    } catch (error) {
+      setRefreshPreview(null);
+      setRefreshError(error instanceof ApiError ? error.message : "Refresh failed");
+    } finally {
+      setRefreshLoading(false);
+    }
+  };
+
+  const openRefresh = () => {
+    setIncludeManual(false);
+    setManualAvailable(0);
+    setRefreshPreview(null);
+    setRefreshError(null);
+    setRefreshOpen(true);
+    void loadRefreshPreview(false);
+  };
+
+  const closeRefresh = () => {
+    if (refreshing) return;
+    setRefreshOpen(false);
+  };
+
+  const toggleIncludeManual = (value: boolean) => {
+    setIncludeManual(value);
+    void loadRefreshPreview(value);
+  };
+
+  const applyRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const result = await api.post<PriceRefreshResult>("/admin/api/prices/refresh", {
+        ...(refreshScope ? { provider_ids: refreshScope } : {}),
+        include_manual: includeManual,
+        apply: true,
+      });
+      toast(
+        result.applied > 0
+          ? `Updated ${result.applied} model${result.applied === 1 ? "" : "s"}`
+          : "Prices already up to date",
+      );
+      setRefreshOpen(false);
+      await load();
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : "Refresh failed", "error");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   if (loading) return <Spinner label="Loading models…" />;
 
   const dialogOpen = creating || editing !== null;
+  const totalChanges = refreshPreview?.changes.length ?? 0;
+  const changedModels = (refreshPreview?.providers ?? []).reduce(
+    (sum, provider) => sum + provider.changed,
+    0,
+  );
+  const providersWithChanges = (refreshPreview?.providers ?? []).filter(
+    (provider) => provider.changed > 0,
+  ).length;
 
   return (
     <>
@@ -251,9 +410,14 @@ export default function Models() {
         title="Models"
         subtitle="Per-model pricing drives the estimated cost. Prompt cache controls whether FlashRouter sends cache hints for this model."
         actions={
-          <Button variant="primary" onClick={openCreate}>
-            <Plus size={14} /> Add model
-          </Button>
+          <>
+            <Button onClick={openRefresh} disabled={providers.length === 0}>
+              <RefreshCw size={14} /> Refresh prices
+            </Button>
+            <Button variant="primary" onClick={openCreate}>
+              <Plus size={14} /> Add model
+            </Button>
+          </>
         }
       />
 
@@ -292,6 +456,7 @@ export default function Models() {
           <span className="muted">
             {formatNumber(filtered.length)} of {formatNumber(models.length)} models
             {pinnedCount > 0 && ` · ${formatNumber(pinnedCount)} pinned`}
+            {lastPriceUpdate && ` · prices updated ${formatRelative(lastPriceUpdate)}`}
           </span>
         </div>
       </Card>
@@ -533,6 +698,109 @@ export default function Models() {
               Cached tokens are already included in the reported input count; FlashRouter bills the
               cached portion at the cache-read price and the remainder at the input price.
             </p>
+          </div>
+        </Modal>
+      )}
+
+      {refreshOpen && (
+        <Modal
+          title="Refresh prices"
+          onClose={closeRefresh}
+          wide
+          footer={
+            <>
+              <Button onClick={closeRefresh} disabled={refreshing}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                onClick={applyRefresh}
+                disabled={refreshing || refreshLoading || totalChanges === 0}
+              >
+                <RefreshCw size={14} />
+                {refreshing
+                  ? "Applying…"
+                  : totalChanges > 0
+                    ? `Apply ${totalChanges} change${totalChanges === 1 ? "" : "s"}`
+                    : "Apply"}
+              </Button>
+            </>
+          }
+        >
+          <div className="stack">
+            <p className="muted" style={{ margin: 0 }}>
+              Re-reads /models pricing for models already in the catalog. Nothing is added or
+              removed. Manual prices stay unless you choose to overwrite them.
+            </p>
+            {refreshLoading && <Spinner label="Fetching upstream prices…" />}
+            {refreshError && (
+              <p style={{ margin: 0, color: "var(--danger)" }}>{refreshError}</p>
+            )}
+            {refreshPreview && !refreshError && (
+              <>
+                <div className="card" style={{ padding: 12 }}>
+                  <strong>
+                    {totalChanges === 0
+                      ? "Prices are up to date."
+                      : `${totalChanges} price change${totalChanges === 1 ? "" : "s"} across ${changedModels} model${changedModels === 1 ? "" : "s"} in ${providersWithChanges} provider${providersWithChanges === 1 ? "" : "s"}.`}
+                  </strong>
+                  <div className="stack" style={{ marginTop: 8, gap: 4 }}>
+                    {refreshPreview.providers.map((provider) => (
+                      <p
+                        key={provider.provider_id}
+                        className="muted"
+                        style={{
+                          margin: 0,
+                          fontSize: 12,
+                          color: provider.error ? "var(--danger)" : undefined,
+                        }}
+                      >
+                        {providerRefreshSummary(provider)}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+                {(manualAvailable > 0 || includeManual) && (
+                  <Toggle
+                    checked={includeManual}
+                    onChange={toggleIncludeManual}
+                    label={`Also overwrite ${manualAvailable} manually-set price${manualAvailable === 1 ? "" : "s"}`}
+                  />
+                )}
+                {refreshPreview.changes.length > 0 && (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Provider</th>
+                          <th>Model</th>
+                          <th>Field</th>
+                          <th>Old</th>
+                          <th>New</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {refreshPreview.changes.slice(0, 50).map((change) => (
+                          <tr key={`${change.model_id}-${change.field}`}>
+                            <td>{change.provider}</td>
+                            <td>{change.model}</td>
+                            <td>{PRICE_FIELD_LABELS[change.field]}</td>
+                            <td className="muted">{formatPriceValue(change.old)}</td>
+                            <td>{formatPriceValue(change.new)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {refreshPreview.changes.length > 50 && (
+                  <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+                    Showing the first 50 of {refreshPreview.changes.length} changes; applying
+                    updates all of them.
+                  </p>
+                )}
+              </>
+            )}
           </div>
         </Modal>
       )}

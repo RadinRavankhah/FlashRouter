@@ -373,7 +373,7 @@ class Repository:
             await self._write(
                 "UPDATE models SET display_name=?, price_in=?, price_out=?, "
                 "price_cache_in=?, price_cache_write=?, cache_policy=?, cache_ttl=?, "
-                "source=?, enabled=? WHERE id=?",
+                "source=?, price_source='manual', price_updated_at=?, enabled=? WHERE id=?",
                 (
                     display_name,
                     price_in,
@@ -383,6 +383,7 @@ class Repository:
                     cache_policy,
                     cache_ttl,
                     source,
+                    now_iso(),
                     int(enabled),
                     existing["id"],
                 ),
@@ -390,8 +391,9 @@ class Repository:
             return int(existing["id"])
         return await self._write(
             "INSERT INTO models(provider_id, model, display_name, price_in, price_out, "
-            "price_cache_in, price_cache_write, cache_policy, cache_ttl, source, enabled, "
-            "created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "price_cache_in, price_cache_write, cache_policy, cache_ttl, source, "
+            "price_source, price_updated_at, enabled, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 provider_id,
                 model,
@@ -403,6 +405,8 @@ class Repository:
                 cache_policy,
                 cache_ttl,
                 source,
+                "manual",
+                now_iso(),
                 int(enabled),
                 now_iso(),
             ),
@@ -433,19 +437,25 @@ class Repository:
             ):
                 await self._write(
                     "UPDATE models SET price_in=?, price_out=?, price_cache_in=?, "
-                    "price_cache_write=? WHERE id=?",
+                    "price_cache_write=?, price_source='imported', price_updated_at=? "
+                    "WHERE id=?",
                     (
                         price_in,
                         price_out,
                         price_cache_in,
                         price_cache_write,
+                        now_iso(),
                         existing["id"],
                     ),
                 )
             return int(existing["id"])
+        now = now_iso()
+        priced = price_in is not None and price_out is not None
+        price_source = "imported" if source == "discover" else "manual"
         return await self._write(
             "INSERT INTO models(provider_id, model, price_in, price_out, price_cache_in, "
-            "price_cache_write, source, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            "price_cache_write, source, price_source, price_updated_at, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
                 provider_id,
                 model,
@@ -454,7 +464,9 @@ class Repository:
                 price_cache_in,
                 price_cache_write,
                 source,
-                now_iso(),
+                price_source,
+                now if priced else None,
+                now,
             ),
         )
 
@@ -471,7 +483,8 @@ class Repository:
     ) -> bool:
         changed = await self._write(
             "UPDATE models SET price_in=?, price_out=?, price_cache_in=?, "
-            "price_cache_write=?, cache_policy=?, cache_ttl=? WHERE id=?",
+            "price_cache_write=?, cache_policy=?, cache_ttl=?, price_source='manual', "
+            "price_updated_at=? WHERE id=?",
             (
                 price_in,
                 price_out,
@@ -479,10 +492,31 @@ class Repository:
                 price_cache_write,
                 cache_policy,
                 cache_ttl,
+                now_iso(),
                 model_id,
             ),
         )
         return changed > 0
+
+    async def apply_price_updates(self, updates: list[dict[str, Any]]) -> int:
+        """Write refreshed upstream prices; returns the number of model rows changed."""
+        now = now_iso()
+        applied = 0
+        for update in updates:
+            await self._write(
+                "UPDATE models SET price_in=?, price_out=?, price_cache_in=?, "
+                "price_cache_write=?, price_source='imported', price_updated_at=? WHERE id=?",
+                (
+                    update["price_in"],
+                    update["price_out"],
+                    update["price_cache_in"],
+                    update["price_cache_write"],
+                    now,
+                    update["model_id"],
+                ),
+            )
+            applied += 1
+        return applied
 
     async def get_model_cache(
         self, provider_id: int, model: str

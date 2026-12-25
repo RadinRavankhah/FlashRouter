@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 MIGRATIONS: dict[int, str] = {
     1: """
@@ -206,5 +206,10 @@ MIGRATIONS: dict[int, str] = {
     8: """
     ALTER TABLE models ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE models ADD COLUMN pin_position INTEGER NOT NULL DEFAULT 0;
+    """,
+    9: """
+    ALTER TABLE models ADD COLUMN price_source TEXT NOT NULL DEFAULT 'manual';
+    ALTER TABLE models ADD COLUMN price_updated_at TEXT;
+    UPDATE models SET price_source = 'imported' WHERE source = 'discover';
     """,
 }

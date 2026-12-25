@@ -85,6 +85,8 @@ export interface ModelEntry {
   pinned: boolean;
   pin_position: number;
   source: string;
+  price_source: string;
+  price_updated_at: string | null;
 }
 
 export interface RequestSummary {

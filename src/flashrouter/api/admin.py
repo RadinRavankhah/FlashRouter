@@ -21,6 +21,7 @@ from flashrouter.services.archive import (
     parse_cutoff,
     purge_requests,
 )
+from flashrouter.services.price_refresh import plan_price_refresh
 from flashrouter.storage.repository import TIME_FORMAT
 from flashrouter.transport.headers import build_upstream_headers
 from flashrouter.transport.urls import join_url
@@ -114,6 +115,12 @@ class ModelPriceIn(BaseModel):
 
 class ModelPinIn(BaseModel):
     pinned: bool = True
+
+
+class PriceRefreshIn(BaseModel):
+    provider_ids: list[int] | None = None
+    apply: bool = False
+    include_manual: bool = False
 
 
 class SettingsIn(BaseModel):
@@ -681,6 +688,91 @@ async def pin_model(request: Request, model_id: int, payload: ModelPinIn) -> dic
 async def delete_model(request: Request, model_id: int) -> dict[str, Any]:
     await _repo(request).delete_model(model_id)
     return {"deleted": model_id}
+
+
+@router.post("/prices/refresh")
+async def refresh_prices(request: Request, payload: PriceRefreshIn) -> dict[str, Any]:
+    """Re-read provider /models pricing and update existing catalog prices.
+
+    Dry run by default. Imported prices are updated; manual prices are only
+    overwritten when ``include_manual`` is set. Never adds or removes models.
+    """
+    repo = _repo(request)
+    providers = await repo.list_providers()
+    if payload.provider_ids is not None:
+        wanted = list(dict.fromkeys(payload.provider_ids))
+        known = {provider["id"] for provider in providers}
+        if any(provider_id not in known for provider_id in wanted):
+            raise bad_request("Provider not found", param="provider_ids")
+        wanted_set = set(wanted)
+        providers = [provider for provider in providers if provider["id"] in wanted_set]
+
+    provider_results: list[dict[str, Any]] = []
+    changes: list[dict[str, Any]] = []
+    pending: dict[int, dict[str, Any]] = {}
+    for provider in providers:
+        models = await repo.list_models(provider["id"])
+        entry: dict[str, Any] = {
+            "provider_id": provider["id"],
+            "provider": provider["name"],
+            "fetched": 0,
+            "priced": 0,
+            "matched": 0,
+            "changed": 0,
+            "manual_skipped": 0,
+            "unchanged": 0,
+            "not_in_upstream": 0,
+            "error": None,
+        }
+        accounts = await repo.list_accounts(provider["id"])
+        secret = accounts[0]["secret"] if accounts else None
+        probe = await _probe_models(request, provider, secret)
+        if not probe["ok"]:
+            entry["error"] = probe.get("error") or f"HTTP {probe.get('status')}"
+            provider_results.append(entry)
+            continue
+        counts, provider_changes = plan_price_refresh(
+            models, probe["items"], include_manual=payload.include_manual
+        )
+        entry.update(counts)
+        provider_results.append(entry)
+        rows_by_id = {row["id"]: row for row in models}
+        for change in provider_changes:
+            changes.append(
+                {
+                    "provider_id": provider["id"],
+                    "provider": provider["name"],
+                    "model_id": change["model_id"],
+                    "model": change["model"],
+                    "field": change["field"],
+                    "old": change["old"],
+                    "new": change["new"],
+                }
+            )
+            row = rows_by_id.get(change["model_id"])
+            if row is None:
+                continue
+            target = pending.setdefault(
+                change["model_id"],
+                {
+                    "model_id": row["id"],
+                    "price_in": row["price_in"],
+                    "price_out": row["price_out"],
+                    "price_cache_in": row["price_cache_in"],
+                    "price_cache_write": row["price_cache_write"],
+                },
+            )
+            target[change["field"]] = change["new"]
+
+    applied = 0
+    if payload.apply and pending:
+        applied = await repo.apply_price_updates(list(pending.values()))
+    return {
+        "apply": payload.apply,
+        "applied": applied,
+        "providers": provider_results,
+        "changes": changes,
+    }
 
 
 # ------------------------------------------------------------------- requests
