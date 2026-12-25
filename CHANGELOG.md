@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- GitHub Actions CI (`.github/workflows/ci.yml`): pytest on ubuntu + windows with
+  Python 3.11 and 3.12, ruff, and the dashboard build (`npm ci && npm run build`);
+  README gains CI, MIT and Python badges.
+
+### Changed
+- Deferred secret-storage hardening (OS-keychain/DPAPI encryption, optional master
+  passphrase, env-var references) is recorded in the roadmap as a later step.
+
 ## 0.5.0 — 2026-12-25
 
 ### Added

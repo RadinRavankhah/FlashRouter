@@ -258,6 +258,8 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
     compares" section (OpenRouter, 9Router, FastRouter.ai), storage-cap docs; the
     Overview stat grid now wraps 4 + 3 on desktop, combo cards drop the redundant
     "provider #N" line, and relative prices/percentages format cleanly.
+  - GitHub Actions CI (`.github/workflows/ci.yml`): pytest on ubuntu + windows
+    (Python 3.11/3.12), ruff, dashboard build; README badges.
   - CLI: run/doctor/backup/restore/reset-admin/requests/version/open + bootstrap launchers.
   - 156 tests passing; ruff clean; `ui` builds.
 - **Known gaps / next:**
@@ -423,3 +425,9 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
   storage-cap docs; Overview KPI grid wraps 4 + 3 on desktop; combo cards drop
   the redundant "provider #N" line. Version bumped to 0.5.0; 156 tests, ruff
   clean, ui rebuilt; tagged and released as v0.5.0.
+- (session 22) CI and deferred hardening note. Added `.github/workflows/ci.yml`
+  (pytest on ubuntu + windows × Python 3.11/3.12, ruff, dashboard
+  `npm ci && npm run build`) on current action majors; README gains CI / MIT /
+  Python badges; `ui/package-lock.json` synced to 0.5.0. ROADMAP records deferred
+  secret-storage hardening (OS-keychain/DPAPI encryption, optional master
+  passphrase, env-var references). CI green on all five jobs; 156 tests.
