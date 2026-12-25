@@ -162,7 +162,10 @@ directory (see [Configuration](#configuration)) and survive updates.
    estimates. You can also add, edit, remove, and pin catalog models here. Star a
    model to float it to the top; **Pinned only** filters the table, and the combo
    editor offers the same pinned models in a cross-provider group. Search, filter
-   by provider, and page through the catalog.
+   by provider, and page through the catalog. **Refresh prices** re-reads each
+   provider's `/models` and previews price changes for models already in the
+   catalog; imported prices update when you apply, manual prices are kept unless
+   you choose to overwrite them.
 5. **API keys → Create key.** Copy the token. Optionally restrict the key to
    specific combo names and choose its prompt-cache policy and TTL.
 6. Point an OpenAI-compatible client at `http://127.0.0.1:20128/v1` (or an
@@ -365,6 +368,18 @@ exposed. Most providers (OpenAI, Groq, DeepSeek, Mistral, etc.) return IDs only,
 those models are added with zero prices and can be edited manually. Re-running
 Discover fills prices only for models whose input and output prices are both
 still zero, and does not overwrite existing non-zero prices.
+
+**Refresh prices** (`POST /admin/api/prices/refresh`, dry run by default) is the
+update path for models you already have: it re-reads each provider's `/models`,
+normalizes prices the same way Discover does, and returns field-level changes
+plus per-provider counts before anything is written. Each model records where
+its price came from (`price_source`: `imported` or `manual`) and when it was last
+updated (`price_updated_at`). Discover marks models `imported`; editing prices in
+the Models page marks them `manual`. Applying a refresh overwrites `imported`
+prices only — `manual` prices are skipped and reported unless `include_manual` is
+set — and providers whose `/models` exposes no pricing are listed with nothing
+to update. Refresh never adds or removes models; use Discover for that. The
+Models page header shows when prices were last updated.
 
 Cache read tokens appear on the Overview (today's cache reads and hit rate), in
 the Requests table, on each request/attempt detail, and in per-account counters.
@@ -583,6 +598,7 @@ src/flashrouter/
   services/engine.py     request orchestration, fallback, streaming, logging
   services/caching.py    prompt-cache policy + cache_control injection
   services/archive.py    request export (JSONL/CSV) + archive-then-delete
+  services/price_refresh.py price-refresh diff planning (imported vs manual)
   services/usage.py      usage normalization + cost estimate
   savers/rtk.py          tool-output compression
   storage/               SQLite schema, migrations, repository

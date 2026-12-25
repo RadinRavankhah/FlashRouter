@@ -124,7 +124,9 @@ docs/ROADMAP.md          # this file
 - `GET/POST /admin/api/combos`, `PUT/DELETE /admin/api/combos/{id}`
   (target order is the `targets` array on update)
 - `GET/POST /admin/api/models`, `PUT/DELETE /admin/api/models/{id}` (pricing),
-  `POST /admin/api/models/{id}/pin` (`{"pinned": bool}`, favorite models)
+  `POST /admin/api/models/{id}/pin` (`{"pinned": bool}`, favorite models),
+  `POST /admin/api/prices/refresh` (dry-run preview; updates imported prices only
+  unless `include_manual` is set)
 - `GET/POST /admin/api/keys`, `PUT/DELETE /admin/api/keys/{id}`,
   `GET .../keys/{id}/reveal`
 - `GET /admin/api/requests` (free-text `q`, status, model substring, endpoint,
@@ -154,6 +156,7 @@ docs/ROADMAP.md          # this file
 | M10 | Cache-optimized defaults, stable `prompt_cache_key`, 2x write pricing, discovery write prices | done |
 | M11 | Lossless payload capture, request export, archive-then-delete, CLI | done |
 | M12 | Pinned (favorite) models: Models page stars + combo picker | done |
+| M13 | Price refresh: `models.price_source`/`price_updated_at` (schema v9), preview + apply, Models page dialog | done |
 
 ## Archiving requests
 
@@ -197,7 +200,7 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
 
 ## Status
 
-- **Phase:** M0–M12 complete.
+- **Phase:** M0–M13 complete.
 - **Working now:**
   - New core package (config, storage/migrations, repository, providers presets,
     router, engine, RTK saver, usage).
@@ -234,8 +237,14 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
     a valid inference response is still returned.
   - Large bulk deletions run in 500-request chunks with progress and retain the
     selection on partial failure so a retry can finish the job.
+  - Price refresh on the Models page: `models.price_source` (`imported`/`manual`)
+    and `models.price_updated_at` (schema v9), a dry-run preview endpoint
+    (`POST /admin/api/prices/refresh`) that compares catalog rows with each
+    provider's `/models` pricing, updates imported prices only unless
+    `include_manual`, and reports providers with no prices; manual edits mark a
+    price manual.
   - CLI: run/doctor/backup/restore/reset-admin/requests/version/open + bootstrap launchers.
-  - 138 tests passing; ruff clean; `ui` builds.
+  - 152 tests passing; ruff clean; `ui` builds.
 - **Known gaps / next:**
   - Add more tests (cooldown, admin CRUD, RTK edge cases, restore CLI).
   - No chat↔messages translation; `/v1/responses` and `/v1/messages` are
@@ -367,6 +376,16 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
    and Settings, health survives failing count queries, and failed parent creation
    skips dependent logging instead of producing orphan rows. 137 tests.
 - (session 19) Chunked bulk request deletion. The delete dialog sends selections
-   in 500-request chunks, shows progress, keeps the dialog and selection on partial
-   failure, and refreshes already-deleted rows. Added a 1,000-id API boundary test.
-   138 tests, ruff clean, ui rebuilt.
+  in 500-request chunks, shows progress, keeps the dialog and selection on partial
+  failure, and refreshes already-deleted rows. Added a 1,000-id API boundary test.
+  138 tests, ruff clean, ui rebuilt.
+- (session 20) Price refresh. Schema v9 adds `models.price_source`
+  (`imported`/`manual`) and `models.price_updated_at`; Discover marks imported
+  prices, manual edits mark them manual, and existing discovered rows migrate as
+  imported. Added `services/price_refresh.py` (field-level diff against probed
+  `/models` pricing: manual prices skipped unless asked, missing cache fields left
+  alone, providers with no prices reported) and `POST /admin/api/prices/refresh`
+  (dry run by default, `apply` writes imported rows only, `provider_ids` filters).
+  The Models page gains a Refresh prices dialog with a change preview, an
+  "Also overwrite N manually-set prices" toggle, apply summary, and a "prices
+  updated …" hint; dialog scrollbars are themed. 152 tests, ruff clean, ui rebuilt.
