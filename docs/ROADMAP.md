@@ -264,6 +264,10 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
     `/favicon.ico`, `/favicon-32x32.png`, `/apple-touch-icon.png`, `/icon-512.png`
     (from `ui/public` via the built `ui/dist`), `docs/brand/` brand kit with a
     1280×640 `social-preview.png` and manifest.
+  - Contributor surface: `CONTRIBUTING.md`, `SECURITY.md`, issue forms (bug
+    report, feature request), PR template, GitHub Discussions enabled; demo
+    scripts in `scripts/demo_upstream.py` + `scripts/demo_seed.py`; stray root
+    `package.json` / `package-lock.json` removed.
   - CLI: run/doctor/backup/restore/reset-admin/requests/version/open + bootstrap launchers.
   - 158 tests passing; ruff clean; `ui` builds.
 - **Known gaps / next:**
@@ -275,7 +279,7 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
   - Provider secrets are plaintext in local SQLite (local-first, single-user, binds
     127.0.0.1). Deferred hardening: OS-keychain / DPAPI encryption at rest, an
     optional master passphrase, or env-var secret references.
-  - Version now `0.5.0`; bump to `1.0.0` when accepted.
+  - Version now `0.6.0`; bump to `1.0.0` when accepted.
 
 ## Changelog
 
@@ -442,3 +446,12 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
   image; `ui/index.html` links the icons; FastAPI serves the four icon files
   from `ui/dist` (SPA fallback no longer answers them with HTML). Added
   `tests/integration/test_dashboard_brand.py`; 158 tests.
+- (session 24) Repo hygiene + 0.6.0. Added `CONTRIBUTING.md`, `SECURITY.md`,
+  issue forms (bug report, feature request), `config.yml`, PR template, README
+  Contributing section; enabled GitHub Discussions; moved the demo mock
+  provider + seeder into `scripts/demo_upstream.py` and `scripts/demo_seed.py`
+  (argparse, repo-relative `.demo-data` DB, no error-row noise, bakes in the
+  Refresh-prices preview state); deleted the stray root `package.json` /
+  `package-lock.json`; re-captured the five README screenshots + Requests GIF
+  with the new sidebar logo; bumped version to 0.6.0, moved CHANGELOG
+  Unreleased into the 0.6.0 section, tagged and released v0.6.0. 158 tests.

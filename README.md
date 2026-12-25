@@ -18,7 +18,7 @@ SDK)** at one local endpoint and let FlashRouter route requests across your
 providers with **combos**, **multi-account rotation**, **auto-fallback** and a
 **token saver** — all managed from a local dashboard.
 
-**Status:** `0.5.0` (pre-1.0). See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the roadmap and current status.
+**Status:** `0.6.0` (pre-1.0). See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the roadmap and current status.
 
 ![FlashRouter dashboard — Overview](docs/screenshots/overview.png)
 
@@ -740,6 +740,12 @@ npm run typecheck  # type-check only
   tracker, not billing.
 - Provider secrets are stored unencrypted in the local SQLite database. This is a
   single-user local tool; bind to `127.0.0.1` and do not expose it publicly.
+
+## Contributing
+
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+For questions, setups and ideas use [GitHub Discussions](https://github.com/RadinRavankhah/FlashRouter/discussions);
+report security problems privately per [SECURITY.md](SECURITY.md).
 
 ## License
 

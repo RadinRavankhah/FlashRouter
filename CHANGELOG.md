@@ -1,19 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-25
 
 ### Added
-- GitHub Actions CI (`.github/workflows/ci.yml`): pytest on ubuntu + windows with
-  Python 3.11 and 3.12, ruff, and the dashboard build (`npm ci && npm run build`);
-  README gains CI, MIT and Python badges.
+- Brand assets and in-product logo: a `docs/brand/` kit derived from the logo
+  (`favicon.ico` 16/32/48/64, `favicon-32x32.png`, `apple-touch-icon.png`,
+  `icon-512.png`, a 1280×640 `social-preview.png` and a manifest); the README
+  header (centered logo, title, badges, tagline) and the dashboard sidebar mark
+  now use the logo; `/favicon.ico`, `/favicon-32x32.png`,
+  `/apple-touch-icon.png` and `/icon-512.png` are linked from the SPA and
+  served from `ui/dist` instead of falling through to the HTML fallback.
+- GitHub Actions CI (`.github/workflows/ci.yml`): pytest on ubuntu + windows
+  with Python 3.11 and 3.12, ruff, and the dashboard build
+  (`npm ci && npm run build`); README gains CI, MIT and Python badges.
+- Contributor docs: `CONTRIBUTING.md`, `SECURITY.md`, issue forms (bug report,
+  feature request), a PR template, and GitHub Discussions enabled.
+- `scripts/demo_upstream.py` + `scripts/demo_seed.py` — the mock provider and
+  seeder used for README screenshots, writing to a gitignored `.demo-data/`.
+- README screenshots and the Requests demo GIF re-captured with the new logo.
 
 ### Changed
 - Deferred secret-storage hardening (OS-keychain/DPAPI encryption, optional master
   passphrase, env-var references) is recorded in the roadmap as a later step.
-- The dashboard now uses the logo: the sidebar brand mark is the logo image, the
-  page declares `/favicon.ico`, `/favicon-32x32.png`, `/apple-touch-icon.png` and
-  `/icon-512.png` (served from the built dashboard), and `docs/brand/` holds the
-  derived brand kit plus a 1280×640 `social-preview.png`.
+- Removed the stray root `package.json` / `package-lock.json` (empty leftovers
+  from tooling).
 
 ## 0.5.0 — 2026-12-25
 
