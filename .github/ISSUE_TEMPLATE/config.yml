@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions, setups & ideas (GitHub Discussions)
+    url: https://github.com/RadinRavankhah/FlashRouter/discussions
+    about: Ask a setup question, share a config, or float a half-formed idea here first.
+  - name: Security report (private)
+    url: https://github.com/RadinRavankhah/FlashRouter/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.

@@ -1,0 +1,78 @@
+name: Bug report
+description: Something behaves differently from what the README says
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please redact API keys, tokens and prompts before pasting logs or payloads.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you run, and what did FlashRouter do?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: The README section or behaviour you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create provider ...
+        2. Create combo ...
+        3. Send a request with ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: "`flashrouter --version`, or the sidebar version / git commit."
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS and Python
+      placeholder: Windows 11, Python 3.12 / Ubuntu 24.04, Python 3.11
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area?
+      options:
+        - /v1/chat/completions (OpenAI-compatible)
+        - /v1/messages (Anthropic-compatible)
+        - /v1/responses
+        - Dashboard UI
+        - Models / pricing / Discover
+        - Requests / exports / clean-up
+        - CLI or launcher
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, request ID, or payload
+      description: Request detail page → copy the request ID; paste any error body. Redact secrets.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and Discussions first
+          required: true
+        - label: I removed API keys / personal prompts from everything pasted here
+          required: true

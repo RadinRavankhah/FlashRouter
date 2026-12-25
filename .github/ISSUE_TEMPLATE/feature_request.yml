@@ -1,0 +1,53 @@
+name: Feature request
+description: Suggest an idea or improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For open-ended ideas or "is this possible?" questions, GitHub Discussions is usually the better place. Use this form for a concrete proposal.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe your setup and what is missing or painful today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should FlashRouter do instead? Config, API, dashboard, CLI — whatever you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Routing / combos / fallback
+        - Cost tracking / pricing
+        - Request log / payloads / exports
+        - Prompt caching / token saver
+        - Providers / accounts
+        - Dashboard UI
+        - CLI / packaging / docs
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope check
+      description: FlashRouter stays local-first and speaks OpenAI Chat Completions + Anthropic Messages only.
+      options:
+        - label: I've read the Limitations section of the README and this isn't asking for translation, Gemini-native protocols, or subscription OAuth
+          required: true
+        - label: I can help test or implement this
+          required: false
