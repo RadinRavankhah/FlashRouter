@@ -10,6 +10,7 @@ import {
   Waypoints,
 } from "lucide-react";
 import { api } from "./api";
+import brandMark from "./assets/brand-mark.png";
 import { ToastProvider } from "./components";
 import type { Health } from "./types";
 import Overview from "./pages/Overview";
@@ -44,7 +45,7 @@ function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="brand">
-        <div className="brand-mark">F</div>
+        <img className="brand-mark" src={brandMark} alt="FlashRouter logo" />
         <div>
           <div className="brand-name">FlashRouter</div>
           <div className="brand-sub">OpenAI + Anthropic router</div>

@@ -91,12 +91,8 @@ pre {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), #7c5cff);
-  display: grid;
-  place-items: center;
-  color: white;
-  font-weight: 700;
-  font-size: 16px;
+  display: block;
+  flex: none;
 }
 
 .brand-name {

@@ -206,6 +206,31 @@ def create_app(
     async def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
+    def _ui_asset(filename: str, media_type: str):
+        if ui_dist is not None:
+            candidate = ui_dist / filename
+            if candidate.is_file():
+                return FileResponse(str(candidate), media_type=media_type)
+        return JSONResponse(
+            status_code=404, content=error_body("Not found", code="not_found")
+        )
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon():
+        return _ui_asset("favicon.ico", "image/x-icon")
+
+    @app.get("/favicon-32x32.png", include_in_schema=False)
+    async def favicon_png():
+        return _ui_asset("favicon-32x32.png", "image/png")
+
+    @app.get("/apple-touch-icon.png", include_in_schema=False)
+    async def apple_touch_icon():
+        return _ui_asset("apple-touch-icon.png", "image/png")
+
+    @app.get("/icon-512.png", include_in_schema=False)
+    async def icon_512():
+        return _ui_asset("icon-512.png", "image/png")
+
     @app.get("/", include_in_schema=False)
     @app.get("/dashboard", include_in_schema=False)
     async def dashboard():
