@@ -8,7 +8,9 @@ SDK)** at one local endpoint and let FlashRouter route requests across your
 providers with **combos**, **multi-account rotation**, **auto-fallback** and a
 **token saver** — all managed from a local dashboard.
 
-**Status:** `0.4.0` (pre-1.0). See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the roadmap and current status.
+**Status:** `0.5.0` (pre-1.0). See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the roadmap and current status.
+
+![FlashRouter dashboard — Overview](docs/screenshots/overview.png)
 
 ```text
    Your client                         FlashRouter (localhost:20128)
@@ -57,14 +59,17 @@ providers with **combos**, **multi-account rotation**, **auto-fallback** and a
   their caches.
 - **Usage & cost tracking** — records input/output **and cache read/write tokens**,
   with per-model pricing, discounted cache-read rates, cache-write pricing, and
-  automatic price import during discovery when the provider exposes it.
+  automatic price import during discovery when the provider exposes it. **Refresh
+  prices** previews upstream price changes for models you already have and updates
+  imported prices only — manual prices stay unless you opt in.
 - **Pinned models** — star models on the Models page to float them to the top,
   filter the table to pinned only, and pick them from a cross-provider "Pinned"
   group in the combo editor.
 - **Dashboard** — providers, accounts, combos, models/pricing (with pinned
   favorites), API keys, request search/filtering, request details, JSONL/CSV
   exports, archive clean-up and bulk deletion, usage charts, and settings
-  (token-saver toggle, browser-local admin token, storage health).
+  (token-saver toggle, storage cap with a usage meter, browser-local admin token,
+  storage health).
 - **Local & private** — SQLite storage, binds to `127.0.0.1` by default, and the
   admin API is CSRF-protected with an optional shared admin token.
 
@@ -74,6 +79,41 @@ providers with **combos**, **multi-account rotation**, **auto-fallback** and a
 > translate Anthropic ↔ OpenAI payloads or Gemini-native protocols, and does
 > not use subscription OAuth. Anything that talks OpenAI- or
 > Anthropic-compatible HTTP works.
+
+## Screenshots
+
+Requests: search, filter, and open any request's exact payloads (short loop):
+
+![Requests demo — search, filter, open a request](docs/screenshots/requests-demo.gif)
+
+| Requests | Combos |
+|---|---|
+| ![Requests page with filters and the request log](docs/screenshots/requests.png) | ![Combos page with ordered fallback chains](docs/screenshots/combos.png) |
+| **Models — Refresh prices preview** | **Settings — storage usage bar and cap** |
+| ![Models page with the Refresh prices preview dialog](docs/screenshots/models-refresh.png) | ![Settings page with the storage usage bar and cap](docs/screenshots/settings.png) |
+
+## How it compares
+
+**Vs OpenRouter.** OpenRouter is a hosted marketplace: it holds provider
+credentials, bills your account for every model, and adds its own margin.
+FlashRouter is a local process — your provider keys stay on your machine, there
+is no markup, and every request is logged locally with its exact payload.
+OpenRouter is also just a provider FlashRouter can route to (a preset exists),
+so you don't have to choose between them.
+
+**Vs 9Router.** 9Router is another local router for coding agents — JavaScript,
+with combos, fallback and a similar token saver. FlashRouter's difference is the
+visibility layer: it stores the full request and response texts for every request
+and attempt, and it tracks cost from per-model pricing you set or import
+(including cache-read and cache-write rates). 9Router doesn't store full
+request/response bodies or custom cost tracking. FlashRouter does not use
+subscription OAuth and does not translate between API styles — see
+[Limitations](#limitations).
+
+**Vs FastRouter.ai.** A similarly named commercial, hosted LLM gateway focused
+on routing intelligence, evaluations and governance. FlashRouter is an
+MIT-licensed local tool you run yourself; it optimises a different problem —
+knowing exactly what your client sent, what came back, and what it cost.
 
 ## Clone and run
 
@@ -501,9 +541,12 @@ filters, sort, or page size change.
   The dashboard Clean up dialog writes both formats. The purge API and the CLI
   default to JSONL unless `format=both` / `--format both` is requested; the
   export endpoint downloads one format per request.
-- New payloads are stored without truncation by default. Set
-  `gateway.payload_max_chars` (or `FLASHROUTER_PAYLOAD_MAX_CHARS`) to a positive
-  value to cap large prompts/responses again.
+- Payloads are stored in full — there is no per-request character cap. Storage is
+  bounded by an **app storage cap** (Settings → Storage & health, default **10 GB**;
+  `0` disables it) covering the database, payloads, exports and backups. When the
+  data directory reaches the cap, new payload capture pauses while requests,
+  attempts and usage keep being recorded. The Settings bar shows usage with
+  green / yellow (70%+) / red (90%+) states.
 
 ## Configuration
 
@@ -523,14 +566,14 @@ log_level = "info"
 token_saver = true
 connect_timeout = 10.0
 request_timeout = 300.0
-payload_max_chars = 0   # 0 = store full prompts/responses
 
 [admin]
 token = ""   # optional X-Admin-Token for /admin/api
 ```
 
 The dashboard **Settings** token-saver toggle is stored in SQLite and overrides
-the `token_saver` default above. The same page stores the admin token in the
+the `token_saver` default above. The storage cap (default 10 GB, 0 = no cap) is
+also stored in SQLite and edited there. The same page stores the admin token in the
 browser only; if `[admin] token` / `FLASHROUTER_ADMIN_TOKEN` is set, enter it
 there to use the dashboard. **Settings → Storage & health** also shows the
 storage write status, failure count, and last storage failure, which mirrors the
@@ -551,8 +594,7 @@ not move the data directory.
 
 Environment overrides: `FLASHROUTER_HOST`, `FLASHROUTER_PORT`,
 `FLASHROUTER_LOG_LEVEL`, `FLASHROUTER_DATA_DIR`, `FLASHROUTER_CONFIG`,
-`FLASHROUTER_ADMIN_TOKEN`, `FLASHROUTER_TOKEN_SAVER`,
-`FLASHROUTER_PAYLOAD_MAX_CHARS`.
+`FLASHROUTER_ADMIN_TOKEN`, `FLASHROUTER_TOKEN_SAVER`.
 
 ## CLI
 
@@ -677,6 +719,9 @@ npm run typecheck  # type-check only
   the process restarts.
 - Payloads stored before the lossless-capture change may still be truncated;
   older truncation cannot be recovered.
+- Payload capture pauses when the app data directory reaches the storage cap
+  (10 GB default, configurable or disabled in Settings); requests, attempts and
+  cost estimates keep being recorded.
 - The admin API is a localhost-oriented, single shared-token surface, not
   multi-user authentication. Keep the bind address on `127.0.0.1` unless you add
   your own access control.

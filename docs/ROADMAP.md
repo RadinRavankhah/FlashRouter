@@ -157,6 +157,7 @@ docs/ROADMAP.md          # this file
 | M11 | Lossless payload capture, request export, archive-then-delete, CLI | done |
 | M12 | Pinned (favorite) models: Models page stars + combo picker | done |
 | M13 | Price refresh: `models.price_source`/`price_updated_at` (schema v9), preview + apply, Models page dialog | done |
+| M14 | App storage cap (10 GB default, Settings): payload capture pauses at cap, usage bar; README screenshots/GIF + comparison section | done |
 
 ## Archiving requests
 
@@ -186,8 +187,9 @@ Streamed responses store both a readable `response` payload and the exact
 `response_raw` SSE frames. CSV is a flat one-row-per-request summary.
 
 Since stats are computed live from `requests`, purged rows stop contributing to
-all-time totals immediately. New payloads are stored without truncation by default
-(`gateway.payload_max_chars = 0`); set a positive value to cap capture again.
+all-time totals immediately. Payloads are stored in full (no per-request cap);
+payload capture pauses once the data directory reaches the app storage cap
+(Settings, default 10 GB, 0 = no cap) while requests keep logging.
 Deletes reclaim space only after `VACUUM` (off by default in the API, `--vacuum`
 in the CLI).
 
@@ -224,9 +226,12 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
     `prompt_cache_key` and 15-minute affinity; cache writes default to 2x input.
   - Provider discovery imports model prices when the upstream `/models` payload
     includes them.
-  - Lossless payload capture (no 200k/64k caps by default; `payload_max_chars`
-    opt-in cap), raw stream capture (`response_raw`), upstream error bodies stored,
-    export/purge API + dashboard dialogs, and `flashrouter requests export|purge`.
+  - Lossless payload capture (no per-request truncation), raw stream capture
+    (`response_raw`), upstream error bodies stored; an app storage cap (default
+    10 GB, editable in Settings, 0 = no cap) pauses payload capture once the data
+    directory reaches it while requests keep logging, and a Settings usage bar
+    shows green / yellow (70%+) / red (90%+) states; export/purge API, dashboard
+    dialogs, and `flashrouter requests export|purge`.
   - Requests page multi-select deletion with per-page select-all and cross-page
     selection; selected requests delete with their children while pending rows are
     skipped, and page offsets clamp safely when the last page empties.
@@ -243,15 +248,25 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
     provider's `/models` pricing, updates imported prices only unless
     `include_manual`, and reports providers with no prices; manual edits mark a
     price manual.
+  - App storage cap (default 10 GB in `settings.storage_cap_bytes`, editable in
+    Settings, 0 = no cap). `/admin/api/settings` exposes it and `/admin/api/health`
+    reports `storage_usage_bytes` + `storage_cap_bytes`; `Repository.add_payload`
+    pauses payload writes once the data directory reaches the cap (requests,
+    attempts and usage still record) and the Settings page shows a usage bar with
+    green / yellow (70%+) / red (90%+) states.
+  - README: hero + five real screenshots + a short requests demo GIF, a "How it
+    compares" section (OpenRouter, 9Router, FastRouter.ai), storage-cap docs; the
+    Overview stat grid now wraps 4 + 3 on desktop, combo cards drop the redundant
+    "provider #N" line, and relative prices/percentages format cleanly.
   - CLI: run/doctor/backup/restore/reset-admin/requests/version/open + bootstrap launchers.
-  - 152 tests passing; ruff clean; `ui` builds.
+  - 156 tests passing; ruff clean; `ui` builds.
 - **Known gaps / next:**
   - Add more tests (cooldown, admin CRUD, RTK edge cases, restore CLI).
   - No chat↔messages translation; `/v1/responses` and `/v1/messages` are
     pass-through only.
   - Cache affinity is in-memory (15-minute TTL, 1 hour for explicit 1h markers); it resets when the process restarts.
   - Payloads stored before session 11 remain truncated; recovery is impossible.
-  - Version now `0.4.0`; bump to `1.0.0` when accepted.
+  - Version now `0.5.0`; bump to `1.0.0` when accepted.
 
 ## Changelog
 
@@ -391,3 +406,17 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
   updated …" hint; dialog scrollbars are themed. 152 tests, ruff clean, ui rebuilt.
   README troubleshooting covers the stale global editable install
   (`ModuleNotFoundError: aiosqlite`) and points at the repo launchers.
+- (session 21) App storage cap replaces per-payload truncation. Removed
+  `gateway.payload_max_chars` / `FLASHROUTER_PAYLOAD_MAX_CHARS` and payload
+  clipping; payloads are stored in full. New `storage.usage.data_dir_bytes` sums
+  the data directory; `settings.storage_cap_bytes` defaults to 10 GiB (0 = no
+  cap) and is editable in Settings; `Repository.add_payload` skips payload
+  writes once usage reaches the cap while requests/attempts/usage still record;
+  `/admin/api/health` reports `storage_usage_bytes`/`storage_cap_bytes`; the
+  Settings page gained a usage bar with green / yellow / red states and a cap
+  editor. README: Overview hero, five real screenshots (Overview, Requests,
+  Combos, Models refresh dialog, Settings storage), a short Requests demo GIF,
+  a "How it compares" section (OpenRouter / 9Router / FastRouter.ai) and
+  storage-cap docs; Overview KPI grid wraps 4 + 3 on desktop; combo cards drop
+  the redundant "provider #N" line. Version bumped to 0.5.0; 156 tests, ruff
+  clean, ui rebuilt; tagged and released as v0.5.0.
