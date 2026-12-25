@@ -266,6 +266,9 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
     pass-through only.
   - Cache affinity is in-memory (15-minute TTL, 1 hour for explicit 1h markers); it resets when the process restarts.
   - Payloads stored before session 11 remain truncated; recovery is impossible.
+  - Provider secrets are plaintext in local SQLite (local-first, single-user, binds
+    127.0.0.1). Deferred hardening: OS-keychain / DPAPI encryption at rest, an
+    optional master passphrase, or env-var secret references.
   - Version now `0.5.0`; bump to `1.0.0` when accepted.
 
 ## Changelog
