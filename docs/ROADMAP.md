@@ -260,8 +260,12 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
     "provider #N" line, and relative prices/percentages format cleanly.
   - GitHub Actions CI (`.github/workflows/ci.yml`): pytest on ubuntu + windows
     (Python 3.11/3.12), ruff, dashboard build; README badges.
+  - Brand integration: sidebar mark uses the logo image, dashboard serves
+    `/favicon.ico`, `/favicon-32x32.png`, `/apple-touch-icon.png`, `/icon-512.png`
+    (from `ui/public` via the built `ui/dist`), `docs/brand/` brand kit with a
+    1280×640 `social-preview.png` and manifest.
   - CLI: run/doctor/backup/restore/reset-admin/requests/version/open + bootstrap launchers.
-  - 156 tests passing; ruff clean; `ui` builds.
+  - 158 tests passing; ruff clean; `ui` builds.
 - **Known gaps / next:**
   - Add more tests (cooldown, admin CRUD, RTK edge cases, restore CLI).
   - No chat↔messages translation; `/v1/responses` and `/v1/messages` are
@@ -431,3 +435,10 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
   Python badges; `ui/package-lock.json` synced to 0.5.0. ROADMAP records deferred
   secret-storage hardening (OS-keychain/DPAPI encryption, optional master
   passphrase, env-var references). CI green on all five jobs; 156 tests.
+- (session 23) Logo in the product. Derived favicon.ico (16/32/48/64),
+  favicon-32x32.png, apple-touch-icon.png (180), icon-512.png, a 128px sidebar
+  mark and a 1280×640 social-preview.png from the logo into `docs/brand/` and
+  `ui/public` / `ui/src/assets`; sidebar `.brand-mark` now renders the logo
+  image; `ui/index.html` links the icons; FastAPI serves the four icon files
+  from `ui/dist` (SPA fallback no longer answers them with HTML). Added
+  `tests/integration/test_dashboard_brand.py`; 158 tests.

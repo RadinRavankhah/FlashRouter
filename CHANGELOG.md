@@ -10,6 +10,10 @@
 ### Changed
 - Deferred secret-storage hardening (OS-keychain/DPAPI encryption, optional master
   passphrase, env-var references) is recorded in the roadmap as a later step.
+- The dashboard now uses the logo: the sidebar brand mark is the logo image, the
+  page declares `/favicon.ico`, `/favicon-32x32.png`, `/apple-touch-icon.png` and
+  `/icon-512.png` (served from the built dashboard), and `docs/brand/` holds the
+  derived brand kit plus a 1280×640 `social-preview.png`.
 
 ## 0.5.0 — 2026-12-25
 
