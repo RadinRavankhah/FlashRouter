@@ -1,10 +1,16 @@
-# FlashRouter
+<p align="center">
+  <img src="docs/brand/logo-rounded.png" alt="FlashRouter logo" width="132" />
+</p>
 
-[![CI](https://github.com/RadinRavankhah/FlashRouter/actions/workflows/ci.yml/badge.svg)](https://github.com/RadinRavankhah/FlashRouter/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](#clone-and-run)
+<h1 align="center">FlashRouter</h1>
 
-**A local-first LLM router with automatic fallback, speaking the OpenAI and Anthropic APIs.**
+<p align="center">
+  <a href="https://github.com/RadinRavankhah/FlashRouter/actions/workflows/ci.yml"><img src="https://github.com/RadinRavankhah/FlashRouter/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue.svg" alt="Python 3.11+" />
+</p>
+
+<p align="center"><strong>A local-first LLM router with automatic fallback, speaking the OpenAI and Anthropic APIs.</strong></p>
 
 Point any OpenAI-compatible client (OpenAI SDK, Cursor, Cline, OpenCode, Roo,
 Continue, scripts…) **or any Anthropic-compatible client (Claude Code, Anthropic
