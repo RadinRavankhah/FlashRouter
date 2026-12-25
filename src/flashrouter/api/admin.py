@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from flashrouter import __version__
+from flashrouter.config import DEFAULT_STORAGE_CAP_BYTES
 from flashrouter.errors import bad_request
 from flashrouter.providers.presets import PRESETS, get_preset
 from flashrouter.providers.pricing import extract_model_pricing
@@ -23,6 +24,7 @@ from flashrouter.services.archive import (
 )
 from flashrouter.services.price_refresh import plan_price_refresh
 from flashrouter.storage.repository import TIME_FORMAT
+from flashrouter.storage.usage import data_dir_bytes
 from flashrouter.transport.headers import build_upstream_headers
 from flashrouter.transport.urls import join_url
 
@@ -125,6 +127,7 @@ class PriceRefreshIn(BaseModel):
 
 class SettingsIn(BaseModel):
     token_saver: bool | None = None
+    storage_cap_bytes: int | None = Field(default=None, ge=0)
 
 
 class BulkDeleteIn(BaseModel):
@@ -314,6 +317,12 @@ async def health(request: Request) -> dict[str, Any]:
         free = shutil.disk_usage(settings.data_dir).free
     except OSError:
         free = 0
+    usage_bytes = data_dir_bytes(settings.data_dir)
+    try:
+        cap_bytes = await repo.storage_cap_bytes()
+    except Exception as exc:  # noqa: BLE001 - health must survive storage errors
+        repo.note_storage_failure("health_storage_cap", exc)
+        cap_bytes = DEFAULT_STORAGE_CAP_BYTES
     counts = {"providers": 0, "accounts": 0, "combos": 0, "keys": 0}
     counts_error: str | None = None
     try:
@@ -331,6 +340,8 @@ async def health(request: Request) -> dict[str, Any]:
         "database": str(db_path),
         "database_bytes": db_size,
         "free_bytes": free,
+        "storage_usage_bytes": usage_bytes,
+        "storage_cap_bytes": cap_bytes,
         "counts": counts,
         "counts_error": counts_error,
         "storage": repo.storage_status(),
@@ -938,7 +949,10 @@ async def get_settings(request: Request) -> dict[str, Any]:
     token_saver = (
         (stored == "true") if stored is not None else request.app.state.settings.token_saver
     )
-    return {"token_saver": token_saver}
+    return {
+        "token_saver": token_saver,
+        "storage_cap_bytes": await repo.storage_cap_bytes(),
+    }
 
 
 @router.put("/settings")
@@ -946,4 +960,6 @@ async def update_settings(request: Request, payload: SettingsIn) -> dict[str, An
     repo = _repo(request)
     if payload.token_saver is not None:
         await repo.set_setting("token_saver", "true" if payload.token_saver else "false")
+    if payload.storage_cap_bytes is not None:
+        await repo.set_setting("storage_cap_bytes", str(payload.storage_cap_bytes))
     return await get_settings(request)

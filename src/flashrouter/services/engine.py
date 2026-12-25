@@ -43,7 +43,6 @@ from flashrouter.transport.headers import (
 )
 from flashrouter.transport.urls import join_url
 
-PAYLOAD_LIMIT = 0
 _READ_CHUNK = 65_536
 
 
@@ -56,18 +55,11 @@ def _cache_key_rejected(text: str) -> bool:
     )
 
 
-def _clip(text: str, limit: int = PAYLOAD_LIMIT) -> str:
-    if limit > 0 and len(text) > limit:
-        return text[:limit] + "...(truncated)"
-    return text
-
-
-def _dump(value: Any, limit: int = PAYLOAD_LIMIT) -> str:
+def _dump(value: Any) -> str:
     try:
-        text = json.dumps(value, ensure_ascii=False)
+        return json.dumps(value, ensure_ascii=False)
     except (TypeError, ValueError):
-        text = str(value)
-    return _clip(text, limit)
+        return str(value)
 
 
 def _classify(status: int) -> tuple[bool, bool, str]:
@@ -256,7 +248,6 @@ class Engine:
         self._rr: dict[int, int] = {}
         self._affinity: dict[str, tuple[float, int, int]] = {}
         self._cache_key_unsupported: set[int] = set()
-        self._payload_limit = max(0, settings.payload_max_chars)
 
     # ------------------------------------------------------------------ public
     async def handle(
@@ -297,7 +288,7 @@ class Engine:
             await self._repo.add_payload(
                 request_id=request_id,
                 kind="incoming",
-                body=_dump(body, self._payload_limit),
+                body=_dump(body),
             )
 
         if key and key.get("allowed_combos"):
@@ -519,7 +510,7 @@ class Engine:
                 request_id=request_id,
                 attempt_n=attempt_n,
                 kind="outgoing",
-                body=_dump(outbound, self._payload_limit),
+                body=_dump(outbound),
             )
 
         url = join_url(candidate.base_url, endpoint, query)
@@ -564,7 +555,7 @@ class Engine:
                     request_id=request_id,
                     attempt_n=attempt_n,
                     kind="outgoing",
-                    body=_dump(payload, self._payload_limit),
+                    body=_dump(payload),
                 )
             return await self._client.send(build_request(payload), stream=stream), None
 
@@ -643,7 +634,7 @@ class Engine:
                 request_id=request_id,
                 attempt_n=attempt_n,
                 kind="response",
-                body=_clip(raw_text, self._payload_limit),
+                body=raw_text,
             )
             if attempt_id is not None:
                 await self._safe_storage(
@@ -728,7 +719,7 @@ class Engine:
                 request_id=request_id,
                 attempt_n=attempt_n,
                 kind="response",
-                body=_clip(text, self._payload_limit),
+                body=text,
             )
         if cooldown:
             await self._safe_storage(
@@ -891,8 +882,7 @@ class Engine:
                                 "cache_read_tokens": usage.cache_read_tokens,
                                 "cache_write_tokens": usage.cache_write_tokens,
                             },
-                        },
-                        self._payload_limit,
+                        }
                     ),
                 ),
             )
@@ -902,10 +892,7 @@ class Engine:
                     request_id=request_id,
                     attempt_n=attempt_n,
                     kind="response_raw",
-                    body=_clip(
-                        accumulator.raw.decode("utf-8", errors="replace"),
-                        self._payload_limit,
-                    ),
+                    body=accumulator.raw.decode("utf-8", errors="replace"),
                 ),
             )
         if tracking and attempt_id is not None:

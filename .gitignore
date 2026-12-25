@@ -20,6 +20,7 @@ htmlcov/
 # Local configuration and runtime data
 config.toml
 launch-video/
+.demo-data/
 *.local.toml
 .env
 backups/

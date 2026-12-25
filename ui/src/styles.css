@@ -191,6 +191,13 @@ pre {
   margin-bottom: 20px;
 }
 
+/* Seven stat cards read as a 4 + 3 block on desktop widths instead of 6 + 1. */
+@media (min-width: 1100px) {
+  .stat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .stat-card {
   display: flex;
   flex-direction: column;
@@ -640,6 +647,70 @@ tbody tr.clickable:hover {
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
+}
+
+/* ------------------------------------------------------------ storage meter */
+.storage-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.storage-label {
+  font-weight: 600;
+}
+
+.storage-figure {
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-figure.storage-ok {
+  color: var(--success);
+}
+
+.storage-figure.storage-warn {
+  color: #e3b341;
+}
+
+.storage-figure.storage-danger {
+  color: var(--danger);
+}
+
+.storage-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  overflow: hidden;
+}
+
+.storage-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--success);
+  transition: width 0.25s ease;
+}
+
+.storage-bar.storage-warn .storage-bar-fill {
+  background: #d29922;
+}
+
+.storage-bar.storage-danger .storage-bar-fill {
+  background: var(--danger);
+}
+
+.storage-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+.storage-note.storage-warn {
+  color: #e3b341;
+}
+
+.storage-note.storage-danger {
+  color: var(--danger);
 }
 
 .modal-foot {

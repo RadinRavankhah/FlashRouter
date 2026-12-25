@@ -232,6 +232,8 @@ export interface Health {
   database: string;
   database_bytes: number;
   free_bytes: number;
+  storage_usage_bytes: number;
+  storage_cap_bytes: number;
   counts: { providers: number; accounts: number; combos: number; keys: number };
   counts_error: string | null;
   storage: {

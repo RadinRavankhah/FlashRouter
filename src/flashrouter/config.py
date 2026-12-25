@@ -19,6 +19,7 @@ class ConfigError(Exception):
 
 DEFAULT_PORT = 20128
 DEFAULT_HOST = "127.0.0.1"
+DEFAULT_STORAGE_CAP_BYTES = 10 * 1024**3  # 10 GiB default cap for the data directory
 
 
 def default_data_dir() -> Path:
@@ -63,8 +64,6 @@ class Settings:
     token_saver: bool = True
     connect_timeout: float = 10.0
     request_timeout: float = 300.0
-    # Character cap for stored request/response payloads. 0 means unlimited.
-    payload_max_chars: int = 0
 
     @property
     def database_path(self) -> Path:
@@ -112,10 +111,6 @@ def _apply_env(settings: Settings) -> None:
             "off",
             "no",
         }
-    if "FLASHROUTER_PAYLOAD_MAX_CHARS" in env:
-        settings.payload_max_chars = _coerce_int(
-            env["FLASHROUTER_PAYLOAD_MAX_CHARS"], "FLASHROUTER_PAYLOAD_MAX_CHARS"
-        )
 
 
 def load_config(path: Path | None = None) -> Settings:
@@ -156,10 +151,6 @@ def load_config(path: Path | None = None) -> Settings:
             if "request_timeout" in gateway:
                 settings.request_timeout = _coerce_float(
                     gateway["request_timeout"], "gateway.request_timeout"
-                )
-            if "payload_max_chars" in gateway:
-                settings.payload_max_chars = _coerce_int(
-                    gateway["payload_max_chars"], "gateway.payload_max_chars"
                 )
 
         # A config file next to data dir implies the data dir lives beside it.

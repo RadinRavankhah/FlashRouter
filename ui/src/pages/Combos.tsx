@@ -352,7 +352,6 @@ export default function Combos() {
                         <span className="account-name">
                           {index + 1}. {target.provider_name} · {target.model}
                         </span>
-                        <span className="account-meta">provider #{target.provider_id}</span>
                       </div>
                       {index === 0 && <Badge tone="accent">primary</Badge>}
                       {!target.enabled && <Badge tone="muted">disabled</Badge>}

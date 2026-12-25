@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import json
 import secrets
+import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 
+from flashrouter.config import DEFAULT_STORAGE_CAP_BYTES
 from flashrouter.logging import get_logger
 from flashrouter.storage.database import Database
+from flashrouter.storage.usage import data_dir_bytes
 
 logger = get_logger()
+
+# How long a measured data-dir usage stays cached for cap enforcement.
+_USAGE_CACHE_SECONDS = 5.0
 
 # Timestamps use SQLite-friendly formatting (space separator, UTC).
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
@@ -86,6 +92,7 @@ class Repository:
         self._last_storage_operation: str | None = None
         self._last_storage_error: str | None = None
         self._last_storage_error_at: str | None = None
+        self._usage_cache: tuple[float, int] | None = None
 
     @property
     def _conn(self):  # convenience
@@ -764,6 +771,25 @@ class Repository:
             (key, value),
         )
 
+    async def storage_cap_bytes(self) -> int:
+        """Configured app storage cap in bytes (0 = unlimited); default 10 GiB."""
+        stored = await self.get_setting("storage_cap_bytes")
+        if stored is None:
+            return DEFAULT_STORAGE_CAP_BYTES
+        try:
+            return max(0, int(stored))
+        except (TypeError, ValueError):
+            return DEFAULT_STORAGE_CAP_BYTES
+
+    def usage_bytes(self) -> int:
+        """Cached data-dir usage used to decide whether payloads may be stored."""
+        now = time.monotonic()
+        if self._usage_cache is not None and now - self._usage_cache[0] < _USAGE_CACHE_SECONDS:
+            return self._usage_cache[1]
+        total = data_dir_bytes(self._db.path.parent)
+        self._usage_cache = (now, total)
+        return total
+
     # ------------------------------------------------------------------ requests
     async def create_request(
         self,
@@ -866,11 +892,22 @@ class Repository:
         self, *, request_id: str, kind: str, body: str, attempt_n: int | None = None
     ) -> None:
         try:
+            cap = await self.storage_cap_bytes()
+            if cap > 0 and self.usage_bytes() >= cap:
+                # Payload capture pauses once the app's data directory reaches the
+                # configured cap; requests/attempts/usage are still recorded.
+                return
+        except Exception:  # noqa: BLE001 - cap checks must never block payload logging
+            pass
+        try:
             await self._write(
                 "INSERT INTO payloads(request_id, attempt_n, kind, body, created_at) "
                 "VALUES (?,?,?,?,?)",
                 (request_id, attempt_n, kind, body, now_iso()),
             )
+            if self._usage_cache is not None:
+                stamp, total = self._usage_cache
+                self._usage_cache = (stamp, total + len(body.encode("utf-8")))
         except Exception as exc:
             # Best-effort payload logging must not break a request, but a
             # failure should be visible instead of silently losing data.
