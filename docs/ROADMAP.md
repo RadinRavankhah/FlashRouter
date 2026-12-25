@@ -389,3 +389,5 @@ auto-fallback observable in request logs → usage/cost shown. `ruff` clean, `py
   The Models page gains a Refresh prices dialog with a change preview, an
   "Also overwrite N manually-set prices" toggle, apply summary, and a "prices
   updated …" hint; dialog scrollbars are themed. 152 tests, ruff clean, ui rebuilt.
+  README troubleshooting covers the stale global editable install
+  (`ModuleNotFoundError: aiosqlite`) and points at the repo launchers.

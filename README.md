@@ -132,7 +132,9 @@ flashrouter.cmd run        # Windows cmd.exe
 
 If dependencies changed, rerun `pip install -e .` in the environment you use
 before restarting (the one-command launcher only installs when the project is not
-yet importable). For the repo `.venv`:
+yet importable). If a global `flashrouter` command on your PATH comes from an
+older editable install, run the repo launcher or reinstall it — see
+[Troubleshooting](#troubleshooting). For the repo `.venv`:
 
 ```powershell
 # PowerShell
@@ -649,6 +651,7 @@ npm run typecheck  # type-check only
 
 ## Troubleshooting
 
+- **`ModuleNotFoundError: No module named 'aiosqlite'` (or another new dependency) after pulling** — the `flashrouter` command on your PATH is an older install (for example an editable install in a system Python from before that dependency was added). It runs the current source from the repo without the repo's dependencies. Use the repo launcher, which runs the repo `.venv` directly: `flashrouter.cmd run` (cmd.exe), `.\flashrouter.ps1 run` (PowerShell) or `./flashrouter run` (macOS/Linux). To keep using the global command, reinstall it from the repo root: `python -m pip install -e .` (or `py -3.12 -m pip install -e .`).
 - **Port already in use** — `flashrouter run --port 20228`.
 - **401 from the gateway** — use a key created in *API keys*, not your upstream key.
 - **404 model_not_found** — create a combo with that name, or use `provider/model`.
